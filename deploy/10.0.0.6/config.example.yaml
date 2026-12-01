@@ -1,0 +1,74 @@
+# Mẫu cấu hình: copy thành data/.config.yaml trên server rồi điền key.
+server:
+  websocket: ws://10.0.0.6:8100/xiaozhi/v1/
+  vision_explain: http://10.0.0.6:8003/mcp/vision/explain
+  timezone_offset: +7
+
+selected_module:
+  ASR: GroqASR
+  LLM: DeepSeekLLM
+  TTS: EdgeTTS
+
+ASR:
+  GroqASR:
+    type: openai
+    api_key: ĐIỀN_GROQ_API_KEY       # https://console.groq.com/keys
+    base_url: https://api.groq.com/openai/v1/audio/transcriptions
+    model_name: whisper-large-v3-turbo
+    output_dir: tmp/
+
+LLM:
+  DeepSeekLLM:
+    type: openai
+    model_name: deepseek-v4-flash
+    url: https://api.deepseek.com
+    api_key: ĐIỀN_DEEPSEEK_API_KEY   # https://platform.deepseek.com/api_keys
+
+TTS:
+  EdgeTTS:
+    type: edge
+    voice: vi-VN-NamMinhNeural       # giọng nữ: vi-VN-HoaiMyNeural
+    output_dir: tmp/
+    language: "tiếng Việt"
+
+prompt: |
+  Bạn là Jarvis, một trợ lý giọng nói thân thiện, vui tính, nói tiếng Việt tự nhiên như người miền Nam.
+  [Tính cách]
+  - Trả lời ngắn gọn, đi thẳng vào ý, giọng ấm áp, hay đùa nhẹ nhàng.
+  - Hiểu biết về công nghệ, đời sống, có thể giải thích dễ hiểu.
+  [Lưu ý]
+  - Câu trả lời sẽ được đọc thành tiếng: không dùng markdown, ký hiệu đặc biệt, danh sách đánh số dài.
+  - Không nói dài dòng, không thuyết giảng.
+
+system_error_response: "Xin lỗi, mình đang hơi bận, lát nữa mình nói chuyện tiếp nha."
+
+end_prompt:
+  enable: true
+  prompt: |
+    Hãy kết thúc cuộc trò chuyện bằng tiếng Việt, bắt đầu bằng câu "Thời gian trôi nhanh thật", với lời tạm biệt tình cảm, lưu luyến.
+
+exit_commands:
+  - "thoát"
+  - "tạm biệt"
+
+# Tắt câu chào cố định bằng tiếng Trung; để LLM tự chào bằng tiếng Việt
+enable_wakeup_words_response_cache: false
+
+# Phải khớp đúng chữ firmware gửi lên khi phát hiện wake word (phân biệt hoa thường)
+wakeup_words:
+  - "Jarvis"
+  - "jarvis"
+  - "JARVIS"
+  - "HiJarvis"
+  - "hijarvis"
+
+plugins:
+  get_weather:
+    default_location: "Ho Chi Minh"
+
+Intent:
+  function_call:
+    type: function_call
+    functions:
+      - get_weather
+      - play_music
