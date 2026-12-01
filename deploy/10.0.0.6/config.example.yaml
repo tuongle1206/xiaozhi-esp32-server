@@ -7,7 +7,7 @@ server:
 selected_module:
   ASR: GroqASR
   LLM: DeepSeekLLM
-  TTS: EdgeTTS
+  TTS: VieNeuTTS
 
 ASR:
   GroqASR:
@@ -16,6 +16,8 @@ ASR:
     base_url: https://api.groq.com/openai/v1/audio/transcriptions
     model_name: whisper-large-v3-turbo
     output_dir: tmp/
+    language: vi                     # không tự đoán ngôn ngữ nữa
+    prompt: "Xin chào Jarvis. Mở nhạc, xem pin, tra thời tiết, chỉnh âm lượng, bật đèn."
 
 LLM:
   DeepSeekLLM:
@@ -25,6 +27,13 @@ LLM:
     api_key: ĐIỀN_DEEPSEEK_API_KEY   # https://platform.deepseek.com/api_keys
 
 TTS:
+  VieNeuTTS:
+    type: vieneu_stream
+    api_url: http://vieneu-tts:8000/v1/audio/speech
+    voice: "Mỹ Duyên"                # danh sách: curl http://127.0.0.1:8200/v1/voices
+    output_dir: tmp/
+    language: "tiếng Việt"
+  # EdgeTTS giữ lại để dự phòng (bị Microsoft giới hạn, hay lỗi)
   EdgeTTS:
     type: edge
     voice: vi-VN-NamMinhNeural       # giọng nữ: vi-VN-HoaiMyNeural

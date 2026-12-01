@@ -531,6 +531,8 @@ ASR:
     base_url: https://api.groq.com/openai/v1/audio/transcriptions
     model_name: whisper-large-v3-turbo
     output_dir: tmp/
+    # language: vi  # 可选，ISO-639-1语种代码；不填则自动检测语种，小语种（如越南语）建议指定以减少误识别
+    # prompt: ""    # 可选，识别提示词，可提供专有名词等上下文
   VoskASR:
     # 官方网站：https://alphacephei.com/vosk/
     # 配置说明：
@@ -1086,6 +1088,17 @@ TTS:
     output_dir: tmp/
     access_token: "你的302API密钥"
     # language: "中文"  # 指定输出语种,如:中文、英语、日语、韩语等,请根据所选音色支持的语言进行设置,不填则默认为中文
+  VieNeuTTS:
+    # VieNeu-TTS 本地越南语TTS（https://github.com/pnnbao97/VieNeu-TTS），流式返回PCM，首包约0.5秒（CPU）
+    # 部署：docker compose -f docker/docker-compose.yml --profile api-cpu up（或 python -m apps.openai_speech）
+    # 可用音色：GET http://<vieneu地址>:8000/v1/voices
+    type: vieneu_stream
+    api_url: http://vieneu-tts:8000/v1/audio/speech
+    # api_key: ""   # 若VieNeu设置了VIENEU_API_KEY则填写
+    voice: "Thùy Dung"
+    temperature: 0.8
+    output_dir: tmp/
+    language: "tiếng Việt"
   OpenAITTS:
     # openai官方文本转语音服务，可支持全球大多数语种
     type: openai

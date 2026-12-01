@@ -15,3 +15,31 @@ services:
     volumes:
       - ./data:/opt/xiaozhi-esp32-server/data
       - ./models/SenseVoiceSmall/model.pt:/opt/xiaozhi-esp32-server/models/SenseVoiceSmall/model.pt
+      # Code chưa có trong image: TTS VieNeu stream + tham số language/prompt cho Groq ASR
+      - ./patches/core/providers/tts/vieneu_stream.py:/opt/xiaozhi-esp32-server/core/providers/tts/vieneu_stream.py:ro
+      - ./patches/core/providers/asr/openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py:ro
+    depends_on:
+      - vieneu-tts
+
+  # TTS tiếng Việt chạy local trên CPU (ONNX). Image build từ ~/vieneu-tts:
+  #   docker build -t vieneu-tts:cpu -f docker/Dockerfile.cpu .
+  vieneu-tts:
+    image: vieneu-tts:cpu
+    container_name: vieneu-tts
+    restart: always
+    command: ["python", "-m", "apps.openai_speech"]
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - VIENEU_WATERMARK=0
+      - VIENEU_QUEUE=4
+      - VIENEU_QUEUE_TIMEOUT=15
+    ports:
+      # chỉ mở cho localhost để debug; xiaozhi gọi qua mạng nội bộ Docker (http://vieneu-tts:8000)
+      - "127.0.0.1:8200:8000"
+    volumes:
+      - vieneu_hf:/home/app/.cache/huggingface
+
+volumes:
+  vieneu_hf:
+    external: true

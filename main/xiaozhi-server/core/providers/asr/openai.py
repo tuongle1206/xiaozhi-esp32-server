@@ -15,7 +15,11 @@ class ASRProvider(ASRProviderBase):
         self.interface_type = InterfaceType.NON_STREAM
         self.api_key = config.get("api_key")
         self.api_url = config.get("base_url")
-        self.model = config.get("model_name")        
+        self.model = config.get("model_name")
+        # 可选：ISO-639-1 语种（如 vi、zh、en），指定后不再自动检测语种，减少误识别
+        self.language = config.get("language")
+        # 可选：识别提示词，可提供专有名词、领域词汇等上下文
+        self.prompt = config.get("prompt")
         self.output_dir = config.get("output_dir")
         self.delete_audio_file = delete_audio_file
 
@@ -40,6 +44,10 @@ class ASRProvider(ASRProviderBase):
             data = {
                 "model": self.model
             }
+            if self.language:
+                data["language"] = self.language
+            if self.prompt:
+                data["prompt"] = self.prompt
 
 
             with open(file_path, "rb") as audio_file:  # 使用with语句确保文件关闭

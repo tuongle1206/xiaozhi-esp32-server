@@ -1,0 +1,151 @@
+"""VieNeu-TTS (https://github.com/pnnbao97/VieNeu-TTS), streaming over its OpenAI-style API.
+
+VieNeu's ``POST /v1/audio/speech`` returns raw s16le mono PCM as a chunked body when
+``response_format`` is ``pcm``. This provider encodes each chunk to Opus as soon as it
+arrives, so a sentence starts playing after the first chunk (~0.5 s on CPU) instead of
+after the whole sentence has been synthesized.
+"""
+
+import io
+import time
+import wave
+
+import requests
+
+from config.logger import setup_logging
+from core.providers.tts.base import TTSProviderBase
+from core.providers.tts.dto.dto import SentenceType
+from core.utils.tts import MarkdownCleaner
+
+TAG = __name__
+logger = setup_logging()
+
+# Sample rates VieNeu can return directly (it resamples server-side from 48 kHz).
+SUPPORTED_SAMPLE_RATES = (8000, 16000, 24000, 48000)
+
+
+class TTSProvider(TTSProviderBase):
+    def __init__(self, config, delete_audio_file):
+        super().__init__(config, delete_audio_file)
+        self.api_url = config.get("api_url", "http://vieneu-tts:8000/v1/audio/speech")
+        self.api_key = config.get("api_key") or None
+        self.voice = config.get("private_voice") or config.get("voice", "Thùy Dung")
+        self.model = config.get("model", "vieneu-v3-turbo")
+        self.temperature = float(config.get("temperature", 0.8))
+        self.max_retries = int(config.get("max_retries", 2))
+        self.connect_timeout = float(config.get("connect_timeout", 5))
+        # text_to_speak returns WAV bytes, which the base class's to_tts() decodes.
+        self.audio_file_type = "wav"
+
+    def _headers(self):
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        return headers
+
+    def _sample_rate(self):
+        rate = self.conn.sample_rate if self.conn else 24000
+        if rate not in SUPPORTED_SAMPLE_RATES:
+            raise ValueError(f"VieNeu không hỗ trợ sample rate {rate}, chỉ hỗ trợ {SUPPORTED_SAMPLE_RATES}")
+        return rate
+
+    def _prepare_text(self, text):
+        text = MarkdownCleaner.clean_markdown(text)
+        if self._correct_words_pattern:
+            text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
+        return text.strip()
+
+    def _post(self, text, sample_rate):
+        payload = {
+            "model": self.model,
+            "input": text,
+            "voice": self.voice,
+            "response_format": "pcm",
+            "sample_rate": sample_rate,
+            "temperature": self.temperature,
+        }
+        resp = requests.post(
+            self.api_url,
+            json=payload,
+            headers=self._headers(),
+            stream=True,
+            timeout=(self.connect_timeout, self.tts_timeout),
+        )
+        if resp.status_code != 200:
+            body = resp.text[:200]
+            resp.close()
+            raise RuntimeError(f"HTTP {resp.status_code}: {body}")
+        return resp
+
+    def to_tts_stream(self, text, opus_handler=None) -> None:
+        original_text = text
+        text = self._prepare_text(text)
+        if not text:
+            return None
+        sentence_id = getattr(self, "current_sentence_id", None)
+        sample_rate = self._sample_rate()
+
+        for attempt in range(1, self.max_retries + 2):
+            started = False
+            leftover = b""
+            t0 = time.perf_counter()
+            try:
+                with self._post(text, sample_rate) as resp:
+                    for chunk in resp.iter_content(chunk_size=4096):
+                        if self.conn and self.conn.client_abort:
+                            logger.bind(tag=TAG).info(f"Bị ngắt, dừng TTS: {original_text}")
+                            return None
+                        if not chunk:
+                            continue
+                        if not started:
+                            started = True
+                            logger.bind(tag=TAG).debug(
+                                f"VieNeu chunk đầu sau {time.perf_counter() - t0:.2f}s: {original_text}"
+                            )
+                            self.tts_audio_queue.put((SentenceType.FIRST, None, original_text, sentence_id))
+                        data = leftover + chunk
+                        cut = len(data) - (len(data) % 2)  # keep whole 16-bit samples
+                        leftover = data[cut:]
+                        if cut:
+                            self.opus_encoder.encode_pcm_to_opus_stream(
+                                data[:cut], end_of_stream=False, callback=opus_handler
+                            )
+                if not started:
+                    raise RuntimeError("không nhận được âm thanh")
+                # Flush the last partial Opus frame (zero-padded by the encoder).
+                self.opus_encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
+                logger.bind(tag=TAG).info(
+                    f"语音生成成功: {original_text}，耗时{time.perf_counter() - t0:.2f}s，重试{attempt - 1}次"
+                )
+                return None
+            except Exception as e:
+                if started:
+                    # Part of the sentence has already been sent; a retry would repeat it.
+                    self.opus_encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
+                    logger.bind(tag=TAG).error(f"VieNeu lỗi giữa chừng: {original_text}，错误: {e}")
+                    return None
+                logger.bind(tag=TAG).warning(f"语音生成失败{attempt}次: {original_text}，错误: {e}")
+
+        logger.bind(tag=TAG).error(f"语音生成失败: {original_text}，请检查VieNeu服务是否正常")
+        return None
+
+    async def text_to_speak(self, text, output_file):
+        """Whole-sentence synthesis as WAV, used by the base class's non-streaming to_tts()."""
+        text = self._prepare_text(text)
+        sample_rate = self._sample_rate()
+        with self._post(text, sample_rate) as resp:
+            pcm = resp.content
+        if not pcm:
+            raise RuntimeError("không nhận được âm thanh")
+        buf = io.BytesIO()
+        with wave.open(buf, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sample_rate)
+            w.writeframes(pcm)
+        wav_bytes = buf.getvalue()
+        if output_file:
+            with open(output_file, "wb") as f:
+                f.write(wav_bytes)
+            return None
+        return wav_bytes
