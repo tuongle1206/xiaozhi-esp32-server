@@ -1,6 +1,6 @@
 # Triển khai xiaozhi-server trên 10.0.0.6
 
-Server tiếng Việt chạy bằng Docker: ASR Groq `whisper-large-v3-turbo` (`language: vi`), LLM DeepSeek, TTS VieNeu-TTS chạy local trên CPU (giọng "Mỹ Duyên", stream, âm thanh đầu tiên ~0,5s), wake word "Jarvis" chạy trên ESP32-S3.
+Server tiếng Việt chạy bằng Docker: ASR Groq `whisper-large-v3-turbo` (`language: vi`), LLM DeepSeek, TTS VieNeu-TTS chạy local trên CPU (giọng "Mỹ Duyên", stream, âm thanh đầu tiên ~0,5s), trợ lý tên Lily, wake word chạy trên ESP32-S3.
 
 ## Địa chỉ
 
@@ -54,7 +54,7 @@ ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && dock
 
 ## Nhạc online
 
-Plugin `play_online_music` (thay cho `play_music`, vốn chỉ đọc thư mục `./music`): LLM gọi với từ khóa bài hát, server tìm trên YouTube bằng yt-dlp, tải phần âm thanh m4a về `data/music_cache/` rồi phát như file âm thanh thường. Jarvis nói "Đợi xíu, mình mở bài …" trong lúc tải. Bài mới mất khoảng 6 giây (bài 4 phút), bài đã có trong cache khoảng 1 giây. Cấu hình ở mục `plugins.play_online_music` trong `.config.yaml`.
+Plugin `play_online_music` (thay cho `play_music`, vốn chỉ đọc thư mục `./music`): LLM gọi với từ khóa bài hát, server tìm trên YouTube bằng yt-dlp, tải phần âm thanh m4a về `data/music_cache/` rồi phát như file âm thanh thường. Lily nói "Đợi xíu, mình mở bài …" trong lúc tải. Bài mới mất khoảng 6 giây (bài 4 phút), bài đã có trong cache khoảng 1 giây. Cấu hình ở mục `plugins.play_online_music` trong `.config.yaml`.
 
 - yt-dlp hay hỏng khi YouTube đổi cách chặn. Cập nhật bằng cách build lại image:
   `docker compose build --build-arg YT_DLP_CACHEBUST=$(date +%s) && docker compose up -d`
