@@ -63,3 +63,22 @@ Plugin `play_online_music` (thay cho `play_music`, vốn chỉ đọc thư mục
 - Từ khóa chung chung ("nhạc nhẹ nhàng") thường chỉ ra tuyển tập 1–2 giờ, vượt `max_duration`. Khi đó plugin tìm lại với bộ lọc thời lượng 4–20 phút của YouTube.
 - Nếu sau này không tải được nữa thì cập nhật yt-dlp trước tiên.
 - Chỉ dùng cá nhân: tải âm thanh từ YouTube là vùng xám về bản quyền.
+
+## Home Assistant (MCP)
+
+Lily điều khiển nhà qua MCP Server của Home Assistant (`10.0.0.3:8123`, endpoint `/api/mcp`, streamable-http). Cấu hình ở `~/xiaozhi-server/data/.mcp_server_settings.json` trên server (quyền 600, không commit vì chứa long-lived token của HA):
+
+```json
+{
+  "mcpServers": {
+    "HomeAssistant": {
+      "url": "http://10.0.0.3:8123/api/mcp",
+      "transport": "streamable-http",
+      "headers": { "Authorization": "Bearer <HA_LONG_LIVED_TOKEN>" }
+    }
+  }
+}
+```
+
+- Tool MCP được nạp khi thiết bị kết nối (Intent `function_call`), không cần thêm vào `functions`.
+- Thiết bị/script nào Lily thấy được là do mục "Exposed entities" của Assist trong HA quyết định.
