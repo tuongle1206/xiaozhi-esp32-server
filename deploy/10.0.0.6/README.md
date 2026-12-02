@@ -13,6 +13,7 @@ Server tiếng Việt chạy bằng Docker: ASR Groq `whisper-large-v3-turbo` (`
 xiaozhi-server/
 ├─ docker-compose.yml              # = deploy/10.0.0.6/docker-compose.yml
 ├─ data/.config.yaml               # = config.example.yaml + API key (quyền 600)
+├─ data/lily-base-prompt.txt       # = deploy/10.0.0.6/lily-base-prompt.txt (template hệ thống)
 ├─ models/SenseVoiceSmall/model.pt # tải từ modelscope, Docker cần file này để mount
 ├─ image/Dockerfile                # = deploy/10.0.0.6/image/Dockerfile: image gốc + yt-dlp + deno
 ├─ data/music_cache/               # nhạc online đã tải (tự dọn khi vượt max_cache_mb)
@@ -40,6 +41,7 @@ scp main/xiaozhi-server/plugins_func/functions/play_online_music.py tuongle@10.0
 scp deploy/10.0.0.6/image/Dockerfile tuongle@10.0.0.6:xiaozhi-server/image/
 scp deploy/10.0.0.6/docker-compose.yml tuongle@10.0.0.6:xiaozhi-server/
 scp deploy/10.0.0.6/config.example.yaml tuongle@10.0.0.6:xiaozhi-server/data/.config.yaml
+scp deploy/10.0.0.6/lily-base-prompt.txt tuongle@10.0.0.6:xiaozhi-server/data/
 ssh tuongle@10.0.0.6 'wget -O ~/xiaozhi-server/models/SenseVoiceSmall/model.pt \
   https://modelscope.cn/models/iic/SenseVoiceSmall/resolve/master/model.pt'
 # điền ĐIỀN_GROQ_API_KEY và ĐIỀN_DEEPSEEK_API_KEY trong data/.config.yaml, rồi:
@@ -51,6 +53,7 @@ ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && dock
 - Không commit `data/.config.yaml` thật vì file đó chứa API key.
 - `enable_wakeup_words_response_cache: false` tắt câu chào cố định bằng tiếng Trung trong code, để LLM tự chào bằng tiếng Việt.
 - `wakeup_words: []`: không có wake word nào được xử lý riêng, chữ firmware gửi lên khi nghe "Lily" đi thẳng vào LLM như câu bình thường. Không xóa hẳn khóa này, vì khi đó server dùng danh sách mặc định tiếng Trung.
+- `prompt_template: data/lily-base-prompt.txt`: template hệ thống riêng, ngắn và bằng tiếng Việt, thay cho `agent-base-prompt.txt` mặc định (giọng văn vẻ, ví dụ tiếng Trung, nhắc `play_music`). Template được cache trong bộ nhớ nên sửa xong phải restart container.
 - `vieneu_stream.py` bỏ các ký tự trang trí (`~`, `*`, `#`, ...) trước khi gửi sang VieNeu, vì VieNeu đọc sai chúng.
 
 ## Nhạc online
