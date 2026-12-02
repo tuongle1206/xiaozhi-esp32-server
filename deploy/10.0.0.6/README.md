@@ -59,5 +59,7 @@ Plugin `play_online_music` (thay cho `play_music`, vốn chỉ đọc thư mục
 
 - yt-dlp hay hỏng khi YouTube đổi cách chặn. Cập nhật bằng cách build lại image:
   `docker compose build --build-arg YT_DLP_CACHEBUST=$(date +%s) && docker compose up -d`
-- Log có cảnh báo `n challenge solving failed` (bộ giải JS của yt-dlp 2026.10.21 chưa theo kịp player YouTube hiện tại), nhưng vẫn tải được qua client khác. Nếu sau này không tải được nữa thì cập nhật yt-dlp trước tiên.
+- Bộ giải JS của yt-dlp 2026.10.21 (EJS 0.8.0) lỗi với player `main` hiện tại của YouTube (`a.addOnDisposeCallback is not a function`). Video thiếu nhi ("made for kids") chỉ phát qua web client nên báo `This video is not available`. Plugin đặt `player_js_variant: tv` để tránh lỗi này; khi yt-dlp sửa thì có thể đặt `""` để về mặc định.
+- Từ khóa chung chung ("nhạc nhẹ nhàng") thường chỉ ra tuyển tập 1–2 giờ, vượt `max_duration`. Khi đó plugin tìm lại với bộ lọc thời lượng 4–20 phút của YouTube.
+- Nếu sau này không tải được nữa thì cập nhật yt-dlp trước tiên.
 - Chỉ dùng cá nhân: tải âm thanh từ YouTube là vùng xám về bản quyền.

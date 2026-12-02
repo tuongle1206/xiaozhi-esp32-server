@@ -9,6 +9,7 @@ plugins:
     max_cache_mb: 1000            # vượt quá thì xóa bài nghe lâu nhất
     download_timeout: 25          # phải nhỏ hơn tool_call_timeout (mặc định 30)
     search_results: 5             # số kết quả YouTube xét để chọn bài
+    player_js_variant: tv         # biến thể player JS cho yt-dlp; "" = mặc định của yt-dlp
 """
 
 import os
@@ -18,6 +19,7 @@ import asyncio
 import threading
 import traceback
 import unicodedata
+import urllib.parse
 from typing import TYPE_CHECKING
 
 from core.providers.tts.dto.dto import TTSMessageDTO, SentenceType, ContentType
@@ -59,7 +61,13 @@ _DEFAULTS = {
     "max_cache_mb": 1000,
     "download_timeout": 25,
     "search_results": 5,
+    # Bộ giải JS của yt-dlp 2026.10.21 lỗi với player "main" hiện tại của YouTube
+    # (a.addOnDisposeCallback is not a function), làm video thiếu nhi (chỉ phát qua
+    # web client) báo "This video is not available". Player "tv" giải được.
+    "player_js_variant": "tv",
 }
+# bộ lọc tìm kiếm YouTube "4–20 phút", dùng khi kết quả thường toàn là tuyển tập dài
+_SP_4_20_MIN = "EgIYAw=="
 
 # từ khóa đã chuẩn hóa -> đường dẫn file, để lần sau không phải tìm lại
 _QUERY_INDEX: dict[str, str] = {}
@@ -108,6 +116,19 @@ def _prune_cache(cache_dir: str, max_mb: float, keep: str):
                 del _QUERY_INDEX[q]
 
 
+def _pick_entry(entries, max_duration: int):
+    for e in entries or []:
+        if not e or not e.get("id"):
+            continue
+        if e.get("live_status") in ("is_live", "is_upcoming"):
+            continue
+        duration = e.get("duration")
+        if duration and duration > max_duration:
+            continue
+        return e
+    return None
+
+
 def _search_and_download(query: str, cfg: dict, logger) -> tuple[str, str]:
     """Trả về (đường dẫn file, tiêu đề). Chạy đồng bộ trong thread."""
     import yt_dlp
@@ -123,27 +144,30 @@ def _search_and_download(query: str, cfg: dict, logger) -> tuple[str, str]:
             return path, query
 
         max_duration = int(cfg["max_duration"])
+        search_results = int(cfg["search_results"])
         base_opts = {
             "quiet": True,
             "no_warnings": True,
             "noplaylist": True,
             "noprogress": True,
         }
-        with yt_dlp.YoutubeDL({**base_opts, "extract_flat": "in_playlist"}) as ydl:
-            result = ydl.extract_info(
-                f"ytsearch{int(cfg['search_results'])}:{query}", download=False
+        if cfg.get("player_js_variant"):
+            base_opts["extractor_args"] = {
+                "youtube": {"player_js_variant": [str(cfg["player_js_variant"])]}
+            }
+        flat_opts = {**base_opts, "extract_flat": "in_playlist"}
+        with yt_dlp.YoutubeDL(flat_opts) as ydl:
+            result = ydl.extract_info(f"ytsearch{search_results}:{query}", download=False)
+        entry = _pick_entry(result.get("entries"), max_duration)
+        if entry is None:
+            # Từ khóa chung chung ("nhạc nhẹ nhàng") thường chỉ ra tuyển tập 1-2 giờ:
+            # tìm lại với bộ lọc thời lượng 4–20 phút của YouTube
+            url = "https://www.youtube.com/results?" + urllib.parse.urlencode(
+                {"search_query": query, "sp": _SP_4_20_MIN}
             )
-        entry = None
-        for e in result.get("entries") or []:
-            if not e or not e.get("id"):
-                continue
-            if e.get("live_status") in ("is_live", "is_upcoming"):
-                continue
-            duration = e.get("duration")
-            if duration and duration > max_duration:
-                continue
-            entry = e
-            break
+            with yt_dlp.YoutubeDL({**flat_opts, "playlistend": search_results}) as ydl:
+                result = ydl.extract_info(url, download=False)
+            entry = _pick_entry(result.get("entries"), max_duration)
         if entry is None:
             raise LookupError(f"không có kết quả phù hợp cho '{query}'")
 

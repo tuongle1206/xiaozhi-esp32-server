@@ -81,6 +81,7 @@ plugins:
     max_duration: 900                # bỏ qua video dài hơn 15 phút
     max_cache_mb: 1000               # vượt quá thì xóa bài nghe lâu nhất
     download_timeout: 25             # phải nhỏ hơn tool_call_timeout (30s)
+    player_js_variant: tv            # player "main" làm hỏng video thiếu nhi với yt-dlp 2026.10.21
 
 Intent:
   function_call:
