@@ -14,8 +14,11 @@ xiaozhi-server/
 ├─ docker-compose.yml              # = deploy/10.0.0.6/docker-compose.yml
 ├─ data/.config.yaml               # = config.example.yaml + API key (quyền 600)
 ├─ models/SenseVoiceSmall/model.pt # tải từ modelscope, Docker cần file này để mount
-└─ patches/core/providers/...      # code chưa có trong image, mount đè vào container:
-                                   #   tts/vieneu_stream.py, asr/openai.py (lấy từ main/xiaozhi-server/)
+├─ image/Dockerfile                # = deploy/10.0.0.6/image/Dockerfile: image gốc + yt-dlp + deno
+├─ data/music_cache/               # nhạc online đã tải (tự dọn khi vượt max_cache_mb)
+└─ patches/...                     # code chưa có trong image, mount đè vào container (lấy từ main/xiaozhi-server/):
+                                   #   core/providers/tts/vieneu_stream.py, core/providers/asr/openai.py,
+                                   #   plugins_func/functions/play_online_music.py
 ~/vieneu-tts/                      # clone của github.com/pnnbao97/VieNeu-TTS, để build image vieneu-tts:cpu
 ```
 
@@ -25,19 +28,22 @@ VieNeu chạy trong container `vieneu-tts` cùng mạng Docker; xiaozhi gọi `h
 
 ```bash
 ssh tuongle@10.0.0.6 'mkdir -p ~/xiaozhi-server/data ~/xiaozhi-server/models/SenseVoiceSmall \
-  ~/xiaozhi-server/patches/core/providers/tts ~/xiaozhi-server/patches/core/providers/asr'
+  ~/xiaozhi-server/patches/core/providers/tts ~/xiaozhi-server/patches/core/providers/asr \
+  ~/xiaozhi-server/patches/plugins_func/functions ~/xiaozhi-server/image'
 # VieNeu-TTS: build image CPU và tạo volume cache model (uid 1000 = user app trong image)
 ssh tuongle@10.0.0.6 'git clone --depth 1 https://github.com/pnnbao97/VieNeu-TTS.git ~/vieneu-tts \
   && cd ~/vieneu-tts && docker build -t vieneu-tts:cpu -f docker/Dockerfile.cpu . \
   && docker volume create vieneu_hf && docker run --rm -v vieneu_hf:/c busybox chown -R 1000:1000 /c'
 scp main/xiaozhi-server/core/providers/tts/vieneu_stream.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/tts/
 scp main/xiaozhi-server/core/providers/asr/openai.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/asr/
+scp main/xiaozhi-server/plugins_func/functions/play_online_music.py tuongle@10.0.0.6:xiaozhi-server/patches/plugins_func/functions/
+scp deploy/10.0.0.6/image/Dockerfile tuongle@10.0.0.6:xiaozhi-server/image/
 scp deploy/10.0.0.6/docker-compose.yml tuongle@10.0.0.6:xiaozhi-server/
 scp deploy/10.0.0.6/config.example.yaml tuongle@10.0.0.6:xiaozhi-server/data/.config.yaml
 ssh tuongle@10.0.0.6 'wget -O ~/xiaozhi-server/models/SenseVoiceSmall/model.pt \
   https://modelscope.cn/models/iic/SenseVoiceSmall/resolve/master/model.pt'
 # điền ĐIỀN_GROQ_API_KEY và ĐIỀN_DEEPSEEK_API_KEY trong data/.config.yaml, rồi:
-ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && docker compose up -d'
+ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && docker compose up -d --build'
 ```
 
 ## Ghi chú
@@ -45,3 +51,12 @@ ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && dock
 - Không commit `data/.config.yaml` thật vì file đó chứa API key.
 - `enable_wakeup_words_response_cache: false` tắt câu chào cố định bằng tiếng Trung trong code, để LLM tự chào bằng tiếng Việt.
 - `wakeup_words` phải khớp đúng chữ firmware gửi lên (phân biệt hoa thường). Xem chữ thực tế: `docker logs xiaozhi-esp32-server 2>&1 | grep "大模型收到用户消息"`.
+
+## Nhạc online
+
+Plugin `play_online_music` (thay cho `play_music`, vốn chỉ đọc thư mục `./music`): LLM gọi với từ khóa bài hát, server tìm trên YouTube bằng yt-dlp, tải phần âm thanh m4a về `data/music_cache/` rồi phát như file âm thanh thường. Jarvis nói "Đợi xíu, mình mở bài …" trong lúc tải. Bài mới mất khoảng 6 giây (bài 4 phút), bài đã có trong cache khoảng 1 giây. Cấu hình ở mục `plugins.play_online_music` trong `.config.yaml`.
+
+- yt-dlp hay hỏng khi YouTube đổi cách chặn. Cập nhật bằng cách build lại image:
+  `docker compose build --build-arg YT_DLP_CACHEBUST=$(date +%s) && docker compose up -d`
+- Log có cảnh báo `n challenge solving failed` (bộ giải JS của yt-dlp 2026.10.21 chưa theo kịp player YouTube hiện tại), nhưng vẫn tải được qua client khác. Nếu sau này không tải được nữa thì cập nhật yt-dlp trước tiên.
+- Chỉ dùng cá nhân: tải âm thanh từ YouTube là vùng xám về bản quyền.

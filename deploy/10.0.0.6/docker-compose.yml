@@ -1,6 +1,8 @@
 services:
   xiaozhi-esp32-server:
-    image: ghcr.nju.edu.cn/xinnan-tech/xiaozhi-esp32-server:server_latest
+    # image gốc + yt-dlp/deno cho phát nhạc online; build từ image/Dockerfile
+    image: xiaozhi-esp32-server:ytdlp
+    build: ./image
     container_name: xiaozhi-esp32-server
     restart: always
     security_opt:
@@ -18,6 +20,7 @@ services:
       # Code chưa có trong image: TTS VieNeu stream + tham số language/prompt cho Groq ASR
       - ./patches/core/providers/tts/vieneu_stream.py:/opt/xiaozhi-esp32-server/core/providers/tts/vieneu_stream.py:ro
       - ./patches/core/providers/asr/openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py:ro
+      - ./patches/plugins_func/functions/play_online_music.py:/opt/xiaozhi-esp32-server/plugins_func/functions/play_online_music.py:ro
     depends_on:
       - vieneu-tts
 

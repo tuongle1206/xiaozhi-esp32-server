@@ -1,0 +1,250 @@
+"""Phát nhạc online: tìm bài trên YouTube bằng yt-dlp, tải phần âm thanh về cache rồi phát.
+
+Cấu hình (tùy chọn) trong .config.yaml:
+
+plugins:
+  play_online_music:
+    cache_dir: data/music_cache   # nơi lưu bài đã tải; nên nằm trong volume data/
+    max_duration: 900             # bỏ qua video dài hơn (giây)
+    max_cache_mb: 1000            # vượt quá thì xóa bài nghe lâu nhất
+    download_timeout: 25          # phải nhỏ hơn tool_call_timeout (mặc định 30)
+    search_results: 5             # số kết quả YouTube xét để chọn bài
+"""
+
+import os
+import re
+import time
+import asyncio
+import threading
+import traceback
+import unicodedata
+from typing import TYPE_CHECKING
+
+from core.providers.tts.dto.dto import TTSMessageDTO, SentenceType, ContentType
+from plugins_func.register import register_function, ToolType, ActionResponse, Action
+
+if TYPE_CHECKING:
+    from core.connection import ConnectionHandler
+
+TAG = __name__
+
+play_online_music_function_desc = {
+    "type": "function",
+    "function": {
+        "name": "play_online_music",
+        "description": (
+            "Phát một bài hát/bản nhạc tìm trên mạng (YouTube). Gọi khi người dùng muốn "
+            "nghe nhạc, mở bài hát, bật nhạc. Nếu người dùng không nói bài cụ thể, "
+            "hãy tự chọn một bài phổ biến hợp ngữ cảnh."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "song_name": {
+                    "type": "string",
+                    "description": (
+                        "Từ khóa tìm bài: tên bài, kèm ca sĩ nếu biết. "
+                        "Ví dụ: 'Nơi này có anh Sơn Tùng', 'nhạc lofi thư giãn'"
+                    ),
+                }
+            },
+            "required": ["song_name"],
+        },
+    },
+}
+
+_DEFAULTS = {
+    "cache_dir": "data/music_cache",
+    "max_duration": 900,
+    "max_cache_mb": 1000,
+    "download_timeout": 25,
+    "search_results": 5,
+}
+
+# từ khóa đã chuẩn hóa -> đường dẫn file, để lần sau không phải tìm lại
+_QUERY_INDEX: dict[str, str] = {}
+_DOWNLOAD_LOCK = threading.Lock()
+_AUDIO_EXTS = (".m4a", ".webm", ".opus", ".mp3", ".ogg")
+
+
+def _get_config(conn: "ConnectionHandler") -> dict:
+    cfg = dict(_DEFAULTS)
+    cfg.update(conn.config.get("plugins", {}).get("play_online_music", {}) or {})
+    cfg["cache_dir"] = os.path.abspath(cfg["cache_dir"])
+    return cfg
+
+
+def _normalize(text: str) -> str:
+    text = unicodedata.normalize("NFC", text).lower()
+    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", text)).strip()
+
+
+def _cached_file(cache_dir: str, video_id: str):
+    for ext in _AUDIO_EXTS:
+        path = os.path.join(cache_dir, video_id + ext)
+        if os.path.exists(path):
+            return path
+    return None
+
+
+def _prune_cache(cache_dir: str, max_mb: float, keep: str):
+    files = [
+        os.path.join(cache_dir, f)
+        for f in os.listdir(cache_dir)
+        if f.endswith(_AUDIO_EXTS)
+    ]
+    total = sum(os.path.getsize(f) for f in files)
+    limit = max_mb * 1024 * 1024
+    # xóa bài có thời điểm truy cập (mtime được touch mỗi lần phát) cũ nhất trước
+    for f in sorted(files, key=os.path.getmtime):
+        if total <= limit:
+            break
+        if f == keep:
+            continue
+        total -= os.path.getsize(f)
+        os.remove(f)
+        for q, p in list(_QUERY_INDEX.items()):
+            if p == f:
+                del _QUERY_INDEX[q]
+
+
+def _search_and_download(query: str, cfg: dict, logger) -> tuple[str, str]:
+    """Trả về (đường dẫn file, tiêu đề). Chạy đồng bộ trong thread."""
+    import yt_dlp
+
+    cache_dir = cfg["cache_dir"]
+    os.makedirs(cache_dir, exist_ok=True)
+    key = _normalize(query)
+
+    with _DOWNLOAD_LOCK:
+        path = _QUERY_INDEX.get(key)
+        if path and os.path.exists(path):
+            os.utime(path)
+            return path, query
+
+        max_duration = int(cfg["max_duration"])
+        base_opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "noprogress": True,
+        }
+        with yt_dlp.YoutubeDL({**base_opts, "extract_flat": "in_playlist"}) as ydl:
+            result = ydl.extract_info(
+                f"ytsearch{int(cfg['search_results'])}:{query}", download=False
+            )
+        entry = None
+        for e in result.get("entries") or []:
+            if not e or not e.get("id"):
+                continue
+            if e.get("live_status") in ("is_live", "is_upcoming"):
+                continue
+            duration = e.get("duration")
+            if duration and duration > max_duration:
+                continue
+            entry = e
+            break
+        if entry is None:
+            raise LookupError(f"không có kết quả phù hợp cho '{query}'")
+
+        video_id, title = entry["id"], entry.get("title") or query
+        path = _cached_file(cache_dir, video_id)
+        if path is None:
+            opts = {
+                **base_opts,
+                # m4a/AAC giải mã nhanh và nhỏ; không có thì lấy audio tốt nhất bất kỳ
+                "format": "bestaudio[ext=m4a]/bestaudio",
+                "outtmpl": os.path.join(cache_dir, "%(id)s.%(ext)s"),
+                "match_filter": yt_dlp.utils.match_filter_func(
+                    f"duration <= {max_duration} & !is_live"
+                ),
+            }
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                ydl.download([f"https://www.youtube.com/watch?v={video_id}"])
+            path = _cached_file(cache_dir, video_id)
+            if path is None:
+                raise RuntimeError(f"tải xong nhưng không thấy file của {video_id}")
+            logger.info(f"Đã tải nhạc: {title} ({video_id}) -> {path}")
+        else:
+            os.utime(path)
+
+        _QUERY_INDEX[key] = path
+        try:
+            _prune_cache(cache_dir, float(cfg["max_cache_mb"]), keep=path)
+        except Exception as e:
+            logger.warning(f"Dọn cache nhạc lỗi: {e}")
+        return path, title
+
+
+def _queue(conn: "ConnectionHandler", sentence_id, sentence_type, content_type, **kw):
+    conn.tts.tts_text_queue.put(
+        TTSMessageDTO(
+            sentence_id=sentence_id,
+            sentence_type=sentence_type,
+            content_type=content_type,
+            **kw,
+        )
+    )
+
+
+def _say(conn: "ConnectionHandler", sentence_id, text: str):
+    conn.tts.store_tts_text(sentence_id, text)
+    _queue(
+        conn,
+        sentence_id,
+        SentenceType.MIDDLE,
+        ContentType.TEXT,
+        content_detail=text,
+    )
+
+
+@register_function(
+    "play_online_music", play_online_music_function_desc, ToolType.SYSTEM_CTL
+)
+async def play_online_music(conn: "ConnectionHandler", song_name: str = ""):
+    logger = conn.logger.bind(tag=TAG)
+    song_name = (song_name or "").strip()
+    if not song_name or song_name.lower() == "random":
+        song_name = "nhạc Việt hay nhất"
+
+    cfg = _get_config(conn)
+    sentence_id = conn.sentence_id
+    intent_llm = conn.intent_type == "intent_llm"
+    if intent_llm:
+        _queue(conn, sentence_id, SentenceType.FIRST, ContentType.ACTION)
+
+    # Nói ngay trong lúc tải để người dùng không phải chờ trong im lặng
+    _say(conn, sentence_id, f"Đợi xíu, mình mở bài {song_name} nha.")
+
+    started = time.time()
+    try:
+        path, title = await asyncio.wait_for(
+            asyncio.to_thread(_search_and_download, song_name, cfg, logger),
+            timeout=float(cfg["download_timeout"]),
+        )
+    except asyncio.TimeoutError:
+        logger.error(f"Tải nhạc quá thời gian: {song_name}")
+        _say(conn, sentence_id, "Mạng chậm quá, mình tải bài này chưa kịp, bạn thử lại sau nha.")
+        if intent_llm:
+            _queue(conn, sentence_id, SentenceType.LAST, ContentType.ACTION)
+        return ActionResponse(action=Action.RECORD, result="tải nhạc quá thời gian")
+    except Exception as e:
+        logger.error(f"Phát nhạc online lỗi: {e}\n{traceback.format_exc()}")
+        _say(conn, sentence_id, "Xin lỗi, mình không tìm được bài này.")
+        if intent_llm:
+            _queue(conn, sentence_id, SentenceType.LAST, ContentType.ACTION)
+        return ActionResponse(action=Action.RECORD, result=f"lỗi: {e}")
+
+    logger.info(f"Phát nhạc online: {title} ({time.time() - started:.1f}s)")
+    if conn.client_abort or conn.sentence_id != sentence_id:
+        # người dùng đã ngắt lời hoặc bắt đầu câu mới trong lúc tải
+        return ActionResponse(action=Action.RECORD, result="người dùng đã hủy")
+
+    _queue(conn, sentence_id, SentenceType.MIDDLE, ContentType.FILE, content_file=path)
+    if intent_llm:
+        _queue(conn, sentence_id, SentenceType.LAST, ContentType.ACTION)
+    return ActionResponse(
+        action=Action.RECORD,
+        result=f"Đang phát: {title}",
+        response=f"Đang phát {song_name}",
+    )
