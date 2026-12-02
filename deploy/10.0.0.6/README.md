@@ -50,7 +50,8 @@ ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && dock
 
 - Không commit `data/.config.yaml` thật vì file đó chứa API key.
 - `enable_wakeup_words_response_cache: false` tắt câu chào cố định bằng tiếng Trung trong code, để LLM tự chào bằng tiếng Việt.
-- `wakeup_words` phải khớp đúng chữ firmware gửi lên (phân biệt hoa thường). Xem chữ thực tế: `docker logs xiaozhi-esp32-server 2>&1 | grep "大模型收到用户消息"`.
+- `wakeup_words: []`: không có wake word nào được xử lý riêng, chữ firmware gửi lên khi nghe "Lily" đi thẳng vào LLM như câu bình thường. Không xóa hẳn khóa này, vì khi đó server dùng danh sách mặc định tiếng Trung.
+- `vieneu_stream.py` bỏ các ký tự trang trí (`~`, `*`, `#`, ...) trước khi gửi sang VieNeu, vì VieNeu đọc sai chúng.
 
 ## Nhạc online
 

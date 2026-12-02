@@ -7,6 +7,7 @@ after the whole sentence has been synthesized.
 """
 
 import io
+import re
 import time
 import wave
 
@@ -22,6 +23,9 @@ logger = setup_logging()
 
 # Sample rates VieNeu can return directly (it resamples server-side from 48 kHz).
 SUPPORTED_SAMPLE_RATES = (8000, 16000, 24000, 48000)
+
+# Ký tự trang trí LLM hay thêm vào câu (vd. "hẹn gặp lại bạn~"); VieNeu đọc sai nên bỏ đi.
+_DECORATION_PATTERN = re.compile(r"[~～*#^_|`<>\[\]{}♪♫♥❤★☆→←]+")
 
 
 class TTSProvider(TTSProviderBase):
@@ -51,6 +55,7 @@ class TTSProvider(TTSProviderBase):
 
     def _prepare_text(self, text):
         text = MarkdownCleaner.clean_markdown(text)
+        text = _DECORATION_PATTERN.sub(" ", text)
         if self._correct_words_pattern:
             text = self._correct_words_pattern.sub(lambda m: self.correct_words[m.group(0)], text)
         return text.strip()

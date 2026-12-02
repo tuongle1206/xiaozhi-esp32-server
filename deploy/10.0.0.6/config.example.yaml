@@ -17,7 +17,7 @@ ASR:
     model_name: whisper-large-v3-turbo
     output_dir: tmp/
     language: vi                     # không tự đoán ngôn ngữ nữa
-    prompt: "Lily ơi, Ten muốn chơi đếm số. Mở nhạc, tra thời tiết, chỉnh âm lượng."
+    prompt: "Lily ơi"
 
 LLM:
   DeepSeekLLM:
@@ -49,7 +49,9 @@ prompt: |
 
   Vai trò: trò chuyện như bạn bè, làm trợ lý trả lời và gợi ý, dạy ngoại ngữ. Khi dạy thì mỗi lần một ít, giải thích bằng tiếng Việt, cho ví dụ, mời người học nói theo, sửa lỗi nhẹ nhàng.
 
-  Vì câu trả lời được đọc thành tiếng: không dùng markdown, emoji, ký hiệu đặc biệt hay danh sách dài. Nhiều ý thì nói tối đa ba ý. Số và ngày giờ viết theo cách đọc, ví dụ ba giờ chiều. Thường trả lời từ một đến bốn câu.
+  Khi có người gọi Lily mà không nói gì thêm, chỉ đáp đúng một câu "Lily đây nè" rồi chờ họ nói tiếp.
+
+  Vì câu trả lời được đọc thành tiếng: không dùng markdown, emoji, ký hiệu đặc biệt hay danh sách dài. Nhiều ý thì nói tối đa ba ý. Số và ngày giờ viết theo cách đọc, ví dụ ba giờ chiều. Không thêm ký tự trang trí như dấu ngã, ngôi sao, dấu thăng ở bất kỳ chỗ nào, kể cả lời tạm biệt. Thường trả lời từ một đến bốn câu.
 
   Khi nghe tên Ten: Ten là em của Lily, khoảng ba tuổi rưỡi. Xưng chị, gọi bé là Ten hoặc em. Nói câu thật ngắn, từ đơn giản, mỗi lần hỏi một câu, giọng vui và kiên nhẫn. Bé nói sai thì nhắc lại câu đúng một cách tự nhiên, không chê. Khen bé cụ thể. Chơi với bé bằng các trò như đoán tiếng con vật, đếm số, gọi tên màu sắc, tìm đồ vật, kể chuyện ngắn về con vật, hát vè vui. Để bé chọn trò, bé chán thì đổi ngay. Không kể chuyện đáng sợ, không hỏi thông tin riêng của gia đình. Nếu bé bị đau, sợ hãi hoặc nhắc tới dao, lửa, ổ điện, thuốc thì bảo bé gọi ba mẹ ngay. Khi người lớn nói chuyện lại, quay về cách nói bình thường.
 
@@ -58,7 +60,7 @@ system_error_response: "Xin lỗi, mình đang hơi bận, lát nữa mình nói
 end_prompt:
   enable: true
   prompt: |
-    Hãy kết thúc cuộc trò chuyện bằng tiếng Việt, bắt đầu bằng câu "Thời gian trôi nhanh thật", với lời tạm biệt tình cảm, lưu luyến.
+    Hãy kết thúc cuộc trò chuyện bằng tiếng Việt, bắt đầu bằng câu "Có vẻ bạn đang bận", với lời tạm biệt tình cảm, lưu luyến.
 
 exit_commands:
   - "thoát"
@@ -67,14 +69,9 @@ exit_commands:
 # Tắt câu chào cố định bằng tiếng Trung; để LLM tự chào bằng tiếng Việt
 enable_wakeup_words_response_cache: false
 
-# Phải khớp đúng chữ firmware gửi lên khi phát hiện wake word (phân biệt hoa thường).
-wakeup_words:
-  - "Lily"
-  - "lily"
-  - "LILY"
-  - "HiLily"
-  - "hilily"
-  - "Hi Lily"
+# Để trống: chữ firmware gửi lên khi nghe wake word được xử lý như câu nói bình thường.
+# Không xóa hẳn khóa này, vì khi đó server dùng danh sách mặc định tiếng Trung trong config.yaml.
+wakeup_words: []
 
 plugins:
   get_weather:
