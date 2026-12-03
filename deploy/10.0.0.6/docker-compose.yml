@@ -20,6 +20,10 @@ services:
       # Code chưa có trong image: TTS VieNeu stream + tham số language/prompt cho Groq ASR
       - ./patches/core/providers/tts/vieneu_stream.py:/opt/xiaozhi-esp32-server/core/providers/tts/vieneu_stream.py:ro
       - ./patches/core/providers/asr/openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py:ro
+      # Chất lượng nhạc: báo đúng 24 kHz cho ESP, nén nhạc 64 kbps
+      - ./patches/core/handle/helloHandle.py:/opt/xiaozhi-esp32-server/core/handle/helloHandle.py:ro
+      - ./patches/core/utils/opus_encoder_utils.py:/opt/xiaozhi-esp32-server/core/utils/opus_encoder_utils.py:ro
+      - ./patches/core/providers/tts/base.py:/opt/xiaozhi-esp32-server/core/providers/tts/base.py:ro
       - ./patches/plugins_func/functions/play_online_music.py:/opt/xiaozhi-esp32-server/plugins_func/functions/play_online_music.py:ro
     depends_on:
       - vieneu-tts

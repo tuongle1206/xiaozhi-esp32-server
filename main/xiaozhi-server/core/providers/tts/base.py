@@ -394,7 +394,7 @@ class TTSProviderBase(ABC):
                     tts_file = message.content_file
                     if tts_file and os.path.exists(tts_file):
                         self._process_audio_file_stream(
-                            tts_file, callback=self.handle_opus
+                            tts_file, callback=self.handle_opus, music=True
                         )
                 if message.sentence_type == SentenceType.LAST:
                     self._process_remaining_text_stream(opus_handler=self.handle_opus)
@@ -607,18 +607,37 @@ class TTSProviderBase(ABC):
             return None
 
     def _process_audio_file_stream(
-        self, tts_file, callback: Callable[[Any], Any]
+        self, tts_file, callback: Callable[[Any], Any], music: bool = False
     ) -> None:
         """处理音频文件并转换为指定格式
 
         Args:
             tts_file: 音频文件路径
             callback: 文件处理函数
+            music: 是否为音乐文件（使用更高比特率的独立编码器）
         """
         if tts_file.endswith(".p3"):
             p3.decode_opus_from_file_stream(tts_file, callback=callback)
         elif self.conn.audio_format == "pcm":
             self.audio_to_pcm_data_stream(tts_file, callback=callback)
+        elif music:
+            encoder = opus_encoder_utils.OpusEncoderUtils(
+                sample_rate=self.conn.sample_rate,
+                channels=1,
+                frame_size_ms=60,
+                bitrate=opus_encoder_utils.MUSIC_BITRATE,
+                music=True,
+            )
+            try:
+                audio_to_data_stream(
+                    tts_file,
+                    is_opus=True,
+                    callback=callback,
+                    sample_rate=self.conn.sample_rate,
+                    opus_encoder=encoder,
+                )
+            finally:
+                encoder.close()
         else:
             self.audio_to_opus_data_stream(tts_file, callback=callback)
 

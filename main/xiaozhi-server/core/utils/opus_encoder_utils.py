@@ -10,10 +10,20 @@ from opuslib_next import Encoder
 from opuslib_next import constants
 from typing import Optional, Callable, Any
 
+MUSIC_BITRATE = 64000  # bps
+
+
 class OpusEncoderUtils:
     """PCM到Opus的编码器"""
 
-    def __init__(self, sample_rate: int, channels: int, frame_size_ms: int):
+    def __init__(
+        self,
+        sample_rate: int,
+        channels: int,
+        frame_size_ms: int,
+        bitrate: int = 24000,
+        music: bool = False,
+    ):
         """
         初始化Opus编码器
 
@@ -21,6 +31,8 @@ class OpusEncoderUtils:
             sample_rate: 采样率 (Hz)
             channels: 通道数 (1=单声道, 2=立体声)
             frame_size_ms: 帧大小 (毫秒)
+            bitrate: 比特率 (bps)
+            music: True=音乐信号优化, False=语音信号优化
         """
         self.sample_rate = sample_rate
         self.channels = channels
@@ -31,7 +43,7 @@ class OpusEncoderUtils:
         self.total_frame_size = self.frame_size * channels
 
         # 比特率和复杂度设置
-        self.bitrate = 24000  # bps
+        self.bitrate = bitrate  # bps
         self.complexity = 10  # 最高质量
 
         # 缓冲区初始化为空
@@ -44,7 +56,9 @@ class OpusEncoderUtils:
             )
             self.encoder.bitrate = self.bitrate
             self.encoder.complexity = self.complexity
-            self.encoder.signal = constants.SIGNAL_VOICE  # 语音信号优化
+            self.encoder.signal = (
+                constants.SIGNAL_MUSIC if music else constants.SIGNAL_VOICE
+            )
         except Exception as e:
             logging.error(f"初始化Opus编码器失败: {e}")
             raise RuntimeError("初始化失败") from e

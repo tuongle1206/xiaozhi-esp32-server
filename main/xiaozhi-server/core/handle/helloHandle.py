@@ -52,7 +52,12 @@ async def handleHelloMessage(conn: "ConnectionHandler", msg_json):
         format = audio_params.get("format")
         conn.logger.bind(tag=TAG).debug(f"客户端音频格式: {format}")
         conn.audio_format = format
-        conn.welcome_msg["audio_params"] = audio_params
+        # sample_rate của client là của micro; phải báo lại tần số server thực sự dùng
+        # để mã hóa, nếu không thiết bị giải mã 24 kHz ở 16 kHz và mất âm cao
+        conn.welcome_msg["audio_params"] = {
+            **audio_params,
+            "sample_rate": conn.sample_rate,
+        }
     features = msg_json.get("features")
     if features:
         conn.logger.bind(tag=TAG).debug(f"客户端特性: {features}")

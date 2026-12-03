@@ -19,7 +19,9 @@ xiaozhi-server/
 ├─ data/music_cache/               # nhạc online đã tải (tự dọn khi vượt max_cache_mb)
 └─ patches/...                     # code chưa có trong image, mount đè vào container (lấy từ main/xiaozhi-server/):
                                    #   core/providers/tts/vieneu_stream.py, core/providers/asr/openai.py,
-                                   #   plugins_func/functions/play_online_music.py
+                                   #   plugins_func/functions/play_online_music.py,
+                                   #   core/handle/helloHandle.py, core/utils/opus_encoder_utils.py,
+                                   #   core/providers/tts/base.py (bản của image + base-music.patch)
 ~/vieneu-tts/                      # clone của github.com/pnnbao97/VieNeu-TTS, để build image vieneu-tts:cpu
 ```
 
@@ -38,6 +40,14 @@ ssh tuongle@10.0.0.6 'git clone --depth 1 https://github.com/pnnbao97/VieNeu-TTS
 scp main/xiaozhi-server/core/providers/tts/vieneu_stream.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/tts/
 scp main/xiaozhi-server/core/providers/asr/openai.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/asr/
 scp main/xiaozhi-server/plugins_func/functions/play_online_music.py tuongle@10.0.0.6:xiaozhi-server/patches/plugins_func/functions/
+ssh tuongle@10.0.0.6 'mkdir -p ~/xiaozhi-server/patches/core/handle ~/xiaozhi-server/patches/core/utils'
+scp main/xiaozhi-server/core/handle/helloHandle.py tuongle@10.0.0.6:xiaozhi-server/patches/core/handle/
+scp main/xiaozhi-server/core/utils/opus_encoder_utils.py tuongle@10.0.0.6:xiaozhi-server/patches/core/utils/
+# (cần image xiaozhi-esp32-server:ytdlp đã build) base.py của image cũ hơn repo: lấy bản trong image rồi vá, không chép đè bản của repo
+ssh tuongle@10.0.0.6 'docker run --rm --entrypoint cat xiaozhi-esp32-server:ytdlp \
+  /opt/xiaozhi-esp32-server/core/providers/tts/base.py' > /tmp/base.py
+patch /tmp/base.py deploy/10.0.0.6/base-music.patch
+scp /tmp/base.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/tts/
 scp deploy/10.0.0.6/image/Dockerfile tuongle@10.0.0.6:xiaozhi-server/image/
 scp deploy/10.0.0.6/docker-compose.yml tuongle@10.0.0.6:xiaozhi-server/
 scp deploy/10.0.0.6/config.example.yaml tuongle@10.0.0.6:xiaozhi-server/data/.config.yaml
