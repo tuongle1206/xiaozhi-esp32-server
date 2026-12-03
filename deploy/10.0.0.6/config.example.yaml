@@ -14,10 +14,10 @@ ASR:
     type: openai
     api_key: ĐIỀN_GROQ_API_KEY       # https://console.groq.com/keys
     base_url: https://api.groq.com/openai/v1/audio/transcriptions
-    model_name: whisper-large-v3-turbo
+    model_name: whisper-large-v3
     output_dir: tmp/
     language: vi                     # không tự đoán ngôn ngữ nữa
-    prompt: "Lily ơi"
+    prompt: "Lily ơi, mở cửa"
 
 LLM:
   DeepSeekLLM:
