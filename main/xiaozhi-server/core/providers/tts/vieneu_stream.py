@@ -11,6 +11,7 @@ import re
 import time
 import wave
 
+import numpy as np
 import requests
 
 from config.logger import setup_logging
@@ -26,6 +27,66 @@ SUPPORTED_SAMPLE_RATES = (8000, 16000, 24000, 48000)
 
 # Ký tự trang trí LLM hay thêm vào câu (vd. "hẹn gặp lại bạn~"); VieNeu đọc sai nên bỏ đi.
 _DECORATION_PATTERN = re.compile(r"[~～*#^_|`<>\[\]{}♪♫♥❤★☆→←]+")
+
+# Dấu câu nằm giữa câu: chỗ được phép ngừng lâu.
+_PAUSE_PATTERN = re.compile(r"[,.;:!?…，。；：！？–—-]+(?=\s+\w)|\n+")
+
+
+class _BabbleGate:
+    """Cut the stray sound VieNeu sometimes adds after a sentence.
+
+    When the model misses its end token it goes quiet, then utters a fragment that the
+    frame cap chops off. Silence is held back until speech resumes, so nothing is delayed;
+    a long gap that no punctuation accounts for is taken as the end of the sentence.
+    """
+
+    FRAME_S = 0.02
+    SPEECH_RMS = 620  # starts the sentence
+    QUIET_RMS = 300  # below this a frame counts as silence
+    PAUSE_S = 0.2  # a gap this long uses up one punctuation mark
+    END_S = 0.4  # a gap this long with no punctuation left ends the sentence
+    TAIL_S = 0.2  # silence kept after the last word
+
+    def __init__(self, text, sample_rate):
+        self._frame = int(sample_rate * self.FRAME_S) * 2
+        self._pauses_left = len(_PAUSE_PATTERN.findall(text))
+        self._speaking = False
+        self._pending = b""
+        self._quiet = []
+        self.ended = False
+
+    def feed(self, data):
+        """Return the PCM that may be played now; sets ``ended`` once the rest is babble."""
+        out = []
+        data = self._pending + data
+        pos = 0
+        while not self.ended and len(data) - pos >= self._frame:
+            frame = data[pos : pos + self._frame]
+            pos += self._frame
+            samples = np.frombuffer(frame, dtype="<i2").astype(np.float32)
+            rms = float(np.sqrt(np.mean(samples**2)))
+            if not self._speaking:
+                self._speaking = rms >= self.SPEECH_RMS
+                out.append(frame)
+            elif rms < self.QUIET_RMS:
+                self._quiet.append(frame)
+                if self._pauses_left <= 0 and len(self._quiet) * self.FRAME_S >= self.END_S:
+                    self.ended = True
+            else:
+                if len(self._quiet) * self.FRAME_S >= self.PAUSE_S:
+                    self._pauses_left -= 1
+                out.extend(self._quiet)
+                out.append(frame)
+                self._quiet = []
+        self._pending = data[pos:]
+        return b"".join(out)
+
+    def flush(self):
+        """Return what is left to play at the end: a short tail of silence."""
+        tail = self._quiet[: round(self.TAIL_S / self.FRAME_S)]
+        if not self.ended and len(tail) == len(self._quiet):
+            tail = tail + [self._pending[: len(self._pending) // 2 * 2]]
+        return b"".join(tail)
 
 
 class TTSProvider(TTSProviderBase):
@@ -92,7 +153,7 @@ class TTSProvider(TTSProviderBase):
 
         for attempt in range(1, self.max_retries + 2):
             started = False
-            leftover = b""
+            gate = _BabbleGate(text, sample_rate)
             t0 = time.perf_counter()
             try:
                 with self._post(text, sample_rate) as resp:
@@ -108,17 +169,17 @@ class TTSProvider(TTSProviderBase):
                                 f"VieNeu chunk đầu sau {time.perf_counter() - t0:.2f}s: {original_text}"
                             )
                             self.tts_audio_queue.put((SentenceType.FIRST, None, original_text, sentence_id))
-                        data = leftover + chunk
-                        cut = len(data) - (len(data) % 2)  # keep whole 16-bit samples
-                        leftover = data[cut:]
-                        if cut:
+                        pcm = gate.feed(chunk)
+                        if pcm:
                             self.opus_encoder.encode_pcm_to_opus_stream(
-                                data[:cut], end_of_stream=False, callback=opus_handler
+                                pcm, end_of_stream=False, callback=opus_handler
                             )
+                        if gate.ended:
+                            break  # closing the response also stops VieNeu
                 if not started:
                     raise RuntimeError("không nhận được âm thanh")
                 # Flush the last partial Opus frame (zero-padded by the encoder).
-                self.opus_encoder.encode_pcm_to_opus_stream(b"", end_of_stream=True, callback=opus_handler)
+                self.opus_encoder.encode_pcm_to_opus_stream(gate.flush(), end_of_stream=True, callback=opus_handler)
                 logger.bind(tag=TAG).info(
                     f"语音生成成功: {original_text}，耗时{time.perf_counter() - t0:.2f}s，重试{attempt - 1}次"
                 )
