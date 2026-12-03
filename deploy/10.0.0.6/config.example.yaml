@@ -17,7 +17,7 @@ ASR:
     model_name: whisper-large-v3
     output_dir: tmp/
     language: vi                     # không tự đoán ngôn ngữ nữa
-    prompt: "Lily ơi, mở cửa"
+    prompt: "Lily, cửa"
 
 LLM:
   DeepSeekLLM:

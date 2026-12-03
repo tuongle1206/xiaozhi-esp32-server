@@ -1,6 +1,6 @@
 # Triển khai xiaozhi-server trên 10.0.0.6
 
-Server tiếng Việt chạy bằng Docker: ASR Groq `whisper-large-v3` (`language: vi`, `prompt` gợi ý từ "mở cửa"), LLM DeepSeek, TTS VieNeu-TTS chạy local trên CPU (giọng "Mỹ Duyên", stream, âm thanh đầu tiên ~0,5s), trợ lý tên Lily, wake word chạy trên ESP32-S3.
+Server tiếng Việt chạy bằng Docker: ASR Groq `whisper-large-v3` (`language: vi`, `prompt` gợi ý "Lily, cửa"), LLM DeepSeek, TTS VieNeu-TTS chạy local trên CPU (giọng "Mỹ Duyên", stream, âm thanh đầu tiên ~0,5s), trợ lý tên Lily, wake word chạy trên ESP32-S3.
 
 ## Địa chỉ
 
