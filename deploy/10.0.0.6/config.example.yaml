@@ -17,7 +17,10 @@ ASR:
     model_name: whisper-large-v3
     output_dir: tmp/
     language: vi                     # không tự đoán ngôn ngữ nữa
-    prompt: "Lily, cửa"
+    prompt: "Lily ơi"                # không thêm "cửa": Whisper chèn chữ trong prompt vào tiếng không rõ, từng làm mở cửa nhầm
+    # câu Whisper hay bịa ra khi gặp tiếng ồn ("subscribe cho kênh…") đã bị lọc sẵn trong openai.py;
+    # thêm regex nếu gặp câu bịa khác:
+    # drop_patterns: ["regex khác"]
 
 LLM:
   DeepSeekLLM:

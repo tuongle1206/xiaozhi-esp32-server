@@ -1,5 +1,6 @@
 import time
 import os
+import re
 from config.logger import setup_logging
 from typing import Optional, Tuple, List
 from core.providers.asr.dto.dto import InterfaceType
@@ -9,6 +10,14 @@ import requests
 
 TAG = __name__
 logger = setup_logging()
+
+# Whisper 在静音/噪音上常凭空生成的 YouTube 片尾语（越南语训练数据所致），命中则丢弃整句
+DEFAULT_DROP_PATTERNS = [
+    r"subscribe cho kênh",
+    r"đăng k[ýí].{0,20}kênh",
+    r"không bỏ lỡ những video",
+    r"amara\.org",
+]
 
 class ASRProvider(ASRProviderBase):
     def __init__(self, config: dict, delete_audio_file: bool):
@@ -21,6 +30,12 @@ class ASRProvider(ASRProviderBase):
         # 可选：识别提示词，可提供专有名词、领域词汇等上下文
         self.prompt = config.get("prompt")
         self.output_dir = config.get("output_dir")
+        # 可选：额外的丢弃正则（不区分大小写），与默认列表合并
+        extra = config.get("drop_patterns") or []
+        self.drop_re = re.compile(
+            "|".join(f"(?:{p})" for p in DEFAULT_DROP_PATTERNS + list(extra)),
+            re.IGNORECASE,
+        )
         self.delete_audio_file = delete_audio_file
 
         os.makedirs(self.output_dir, exist_ok=True)
@@ -68,6 +83,9 @@ class ASRProvider(ASRProviderBase):
 
             if response.status_code == 200:
                 text = response.json().get("text", "")
+                if text and self.drop_re.search(text):
+                    logger.bind(tag=TAG).info(f"丢弃疑似幻觉文本: {text}")
+                    return "", file_path
                 return text, file_path
             else:
                 raise Exception(f"API请求失败: {response.status_code} - {response.text}")
