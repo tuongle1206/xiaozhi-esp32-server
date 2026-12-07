@@ -46,6 +46,8 @@ services:
       - "127.0.0.1:8200:8000"
     volumes:
       - vieneu_hf:/home/app/.cache/huggingface
+      # API nhận thêm phoneme_dict (phiên âm riêng cho từng từ): ~/vieneu-tts/apps/openai_speech.py + vieneu-phoneme-dict.patch
+      - ./patches/vieneu/apps/openai_speech.py:/workspace/apps/openai_speech.py:ro
 
 volumes:
   vieneu_hf:

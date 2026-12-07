@@ -22,6 +22,7 @@ xiaozhi-server/
                                    #   plugins_func/functions/play_online_music.py,
                                    #   core/handle/helloHandle.py, core/utils/opus_encoder_utils.py,
                                    #   core/providers/tts/base.py (bản của image + base-music.patch)
+                                   #   vieneu/apps/openai_speech.py (của ~/vieneu-tts + vieneu-phoneme-dict.patch, mount vào vieneu-tts)
 ~/vieneu-tts/                      # clone của github.com/pnnbao97/VieNeu-TTS, để build image vieneu-tts:cpu
 ```
 
@@ -48,6 +49,9 @@ ssh tuongle@10.0.0.6 'docker run --rm --entrypoint cat xiaozhi-esp32-server:ytdl
   /opt/xiaozhi-esp32-server/core/providers/tts/base.py' > /tmp/base.py
 patch /tmp/base.py deploy/10.0.0.6/base-music.patch
 scp /tmp/base.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/tts/
+# API VieNeu nhận phoneme_dict: lấy file của bản đã clone rồi vá
+ssh tuongle@10.0.0.6 'mkdir -p ~/xiaozhi-server/patches/vieneu/apps && cp ~/vieneu-tts/apps/openai_speech.py ~/xiaozhi-server/patches/vieneu/apps/'
+ssh tuongle@10.0.0.6 'patch ~/xiaozhi-server/patches/vieneu/apps/openai_speech.py' < deploy/10.0.0.6/vieneu-phoneme-dict.patch
 scp deploy/10.0.0.6/image/Dockerfile tuongle@10.0.0.6:xiaozhi-server/image/
 scp deploy/10.0.0.6/docker-compose.yml tuongle@10.0.0.6:xiaozhi-server/
 scp deploy/10.0.0.6/config.example.yaml tuongle@10.0.0.6:xiaozhi-server/data/.config.yaml
@@ -65,7 +69,7 @@ ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && dock
 - `wakeup_words: []`: không có wake word nào được xử lý riêng, chữ firmware gửi lên khi nghe "Lily" đi thẳng vào LLM như câu bình thường. Không xóa hẳn khóa này, vì khi đó server dùng danh sách mặc định tiếng Trung.
 - `prompt_template: data/lily-base-prompt.txt`: template hệ thống riêng, ngắn và bằng tiếng Việt, thay cho `agent-base-prompt.txt` mặc định (giọng văn vẻ, ví dụ tiếng Trung, nhắc `play_music`). Template được cache trong bộ nhớ nên sửa xong phải restart container.
 - Không đưa từ lệnh (như "cửa") vào `prompt` của ASR: khi tiếng không rõ, Whisper hay chèn chữ trong prompt vào kết quả. Với "Lily, cửa", tỉ lệ câu có chữ "cửa" tăng từ khoảng 3% lên khoảng 10%, và cửa bị mở nhầm hai lần trong ngày 04/12/2026.
-- Tên bé "Ten": có trong `prompt` của ASR để Whisper không ghi thành "Tên", và trong `correct_words` của VieNeu (`Ten|Tenn`) vì VieNeu đọc "Ten" trong câu thành "Tên". Thêm từ đọc sai khác theo dạng `"chữ gốc|chữ gửi cho TTS"`; phụ đề vẫn hiện chữ gốc.
+- Tên bé "Ten": có trong `prompt` của ASR để Whisper không ghi thành "Tên". Khi đọc, sea-g2p (bộ chuyển chữ sang âm của VieNeu) đổi "ten" thành "tên", và không có cách viết nào ra đúng "Ten" thanh ngang: "Tenn" bị đọc theo tiếng Anh, chữ t bật hơi nghe thành "Then". Vì vậy `vieneu-phoneme-dict.patch` cho API VieNeu nhận `phoneme_dict`, và `vieneu_stream.py` gửi mục `phoneme_dict` trong cấu hình TTS (`Ten: "t̪ˈɛn"`). Thêm từ đọc sai khác bằng phiên âm theo kiểu sea-g2p; xem phiên âm của một từ đúng vần: `docker exec vieneu-tts python -c 'from vieneu_utils.phonemize_text import phonemize_text as p; print(p("bé len"))'`.
 - `openai.py` (ASR) bỏ cả câu khi khớp những câu Whisper hay bịa ra từ tiếng ồn ("Hãy subscribe cho kênh … để không bỏ lỡ những video"). Thêm mẫu bằng `drop_patterns` trong cấu hình ASR.
 - `vieneu_stream.py` bỏ các ký tự trang trí (`~`, `*`, `#`, ...) trước khi gửi sang VieNeu, vì VieNeu đọc sai chúng.
 - `vieneu_stream.py` cắt tiếng thừa cuối câu: VieNeu thỉnh thoảng (khoảng 10% câu ngắn) im 0,4–1 giây rồi phát thêm một tiếng cụt. Gặp khoảng lặng từ 0,4 giây mà trong câu không còn dấu câu nào để ngừng thì coi như hết câu (`_BabbleGate`).

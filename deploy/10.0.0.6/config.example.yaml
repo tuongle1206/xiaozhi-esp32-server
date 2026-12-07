@@ -36,8 +36,8 @@ TTS:
     voice: "Mỹ Duyên"                # danh sách: curl http://127.0.0.1:8200/v1/voices
     output_dir: tmp/
     language: "tiếng Việt"
-    correct_words:                   # "chữ gốc|chữ gửi cho TTS"; phụ đề vẫn hiện chữ gốc
-      - "Ten|Tenn"                   # tên bé: VieNeu đọc "Ten" trong câu thành "Tên", "Tenn" ra đúng /tɛn/
+    phoneme_dict:                    # phiên âm riêng cho từng từ (nguyên từ, không phân biệt hoa thường); cần vieneu-phoneme-dict.patch
+      Ten: "t̪ˈɛn"                    # tên bé: sea-g2p đọc "ten" thành "tên"
   # EdgeTTS giữ lại để dự phòng (bị Microsoft giới hạn, hay lỗi)
   EdgeTTS:
     type: edge

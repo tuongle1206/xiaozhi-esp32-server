@@ -1,0 +1,27 @@
+--- a/apps/openai_speech.py
++++ b/apps/openai_speech.py
+@@ -32,6 +32,8 @@
+                      resampled on the fly (soxr), per chunk, no extra latency
+     temperature, top_k, top_p, repetition_penalty, max_chars   sampling extras,
+                      range-checked (out of range → 400): 0-2 / 1-1024 / (0, 1] / 1-2 / 64-512
++    phoneme_dict     {"word": "phonemes"}: say these whole words (case-insensitive)
++                     with the given phonemes, e.g. {"Ten": "t̪ˈɛn"}
+ 
+ POST /v1/voices refuses (409) the name of a built-in voice or alias, so a client
+ cannot swap out a voice other clients rely on (e.g. the default one).
+@@ -321,6 +323,7 @@
+     top_p: float = Field(0.95, gt=0.0, le=1.0, allow_inf_nan=False)
+     repetition_penalty: float = Field(1.2, ge=1.0, le=2.0, allow_inf_nan=False)
+     max_chars: int = Field(256, ge=64, le=512)
++    phoneme_dict: Optional[dict[str, str]] = Field(None, max_length=256)
+ 
+ 
+ def _speech_chunks(eng: Engine, req: SpeechRequest, rid: str, slot: _Slot) -> Iterator[np.ndarray]:
+@@ -333,6 +336,7 @@
+         req.input, voice=req.voice or None, apply_watermark=eng.watermark,
+         temperature=req.temperature, top_k=req.top_k, top_p=req.top_p,
+         repetition_penalty=req.repetition_penalty, max_chars=req.max_chars,
++        phoneme_dict=req.phoneme_dict or None,
+     )
+     try:
+         for chunk in audio:

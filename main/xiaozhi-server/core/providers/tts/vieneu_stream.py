@@ -99,6 +99,8 @@ class TTSProvider(TTSProviderBase):
         self.temperature = float(config.get("temperature", 0.8))
         self.max_retries = int(config.get("max_retries", 2))
         self.connect_timeout = float(config.get("connect_timeout", 5))
+        # {"chữ": "phiên âm"}: VieNeu đọc nguyên từ đó (không phân biệt hoa thường) theo phiên âm này
+        self.phoneme_dict = {str(k): str(v) for k, v in (config.get("phoneme_dict") or {}).items()}
         # text_to_speak returns WAV bytes, which the base class's to_tts() decodes.
         self.audio_file_type = "wav"
 
@@ -130,6 +132,8 @@ class TTSProvider(TTSProviderBase):
             "sample_rate": sample_rate,
             "temperature": self.temperature,
         }
+        if self.phoneme_dict:
+            payload["phoneme_dict"] = self.phoneme_dict
         resp = requests.post(
             self.api_url,
             json=payload,
