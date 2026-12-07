@@ -17,7 +17,7 @@ ASR:
     model_name: whisper-large-v3
     output_dir: tmp/
     language: vi                     # không tự đoán ngôn ngữ nữa
-    prompt: "Lily ơi"                # không thêm "cửa": Whisper chèn chữ trong prompt vào tiếng không rõ, từng làm mở cửa nhầm
+    prompt: "Lily ơi, Ten"           # Ten: tên bé, không có thì Whisper ghi thành "Tên". Không thêm "cửa": Whisper chèn chữ trong prompt vào tiếng không rõ, từng làm mở cửa nhầm
     # câu Whisper hay bịa ra khi gặp tiếng ồn ("subscribe cho kênh…") đã bị lọc sẵn trong openai.py;
     # thêm regex nếu gặp câu bịa khác:
     # drop_patterns: ["regex khác"]
@@ -36,6 +36,8 @@ TTS:
     voice: "Mỹ Duyên"                # danh sách: curl http://127.0.0.1:8200/v1/voices
     output_dir: tmp/
     language: "tiếng Việt"
+    correct_words:                   # "chữ gốc|chữ gửi cho TTS"; phụ đề vẫn hiện chữ gốc
+      - "Ten|Tenn"                   # tên bé: VieNeu đọc "Ten" trong câu thành "Tên", "Tenn" ra đúng /tɛn/
   # EdgeTTS giữ lại để dự phòng (bị Microsoft giới hạn, hay lỗi)
   EdgeTTS:
     type: edge

@@ -1,6 +1,6 @@
 # Triển khai xiaozhi-server trên 10.0.0.6
 
-Server tiếng Việt chạy bằng Docker: ASR Groq `whisper-large-v3` (`language: vi`, `prompt` gợi ý "Lily ơi"), LLM DeepSeek, TTS VieNeu-TTS chạy local trên CPU (giọng "Mỹ Duyên", stream, âm thanh đầu tiên ~0,5s), trợ lý tên Lily, wake word chạy trên ESP32-S3.
+Server tiếng Việt chạy bằng Docker: ASR Groq `whisper-large-v3` (`language: vi`, `prompt` gợi ý "Lily ơi, Ten"), LLM DeepSeek, TTS VieNeu-TTS chạy local trên CPU (giọng "Mỹ Duyên", stream, âm thanh đầu tiên ~0,5s), trợ lý tên Lily, wake word chạy trên ESP32-S3.
 
 ## Địa chỉ
 
@@ -65,6 +65,7 @@ ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && dock
 - `wakeup_words: []`: không có wake word nào được xử lý riêng, chữ firmware gửi lên khi nghe "Lily" đi thẳng vào LLM như câu bình thường. Không xóa hẳn khóa này, vì khi đó server dùng danh sách mặc định tiếng Trung.
 - `prompt_template: data/lily-base-prompt.txt`: template hệ thống riêng, ngắn và bằng tiếng Việt, thay cho `agent-base-prompt.txt` mặc định (giọng văn vẻ, ví dụ tiếng Trung, nhắc `play_music`). Template được cache trong bộ nhớ nên sửa xong phải restart container.
 - Không đưa từ lệnh (như "cửa") vào `prompt` của ASR: khi tiếng không rõ, Whisper hay chèn chữ trong prompt vào kết quả. Với "Lily, cửa", tỉ lệ câu có chữ "cửa" tăng từ khoảng 3% lên khoảng 10%, và cửa bị mở nhầm hai lần trong ngày 04/12/2026.
+- Tên bé "Ten": có trong `prompt` của ASR để Whisper không ghi thành "Tên", và trong `correct_words` của VieNeu (`Ten|Tenn`) vì VieNeu đọc "Ten" trong câu thành "Tên". Thêm từ đọc sai khác theo dạng `"chữ gốc|chữ gửi cho TTS"`; phụ đề vẫn hiện chữ gốc.
 - `openai.py` (ASR) bỏ cả câu khi khớp những câu Whisper hay bịa ra từ tiếng ồn ("Hãy subscribe cho kênh … để không bỏ lỡ những video"). Thêm mẫu bằng `drop_patterns` trong cấu hình ASR.
 - `vieneu_stream.py` bỏ các ký tự trang trí (`~`, `*`, `#`, ...) trước khi gửi sang VieNeu, vì VieNeu đọc sai chúng.
 - `vieneu_stream.py` cắt tiếng thừa cuối câu: VieNeu thỉnh thoảng (khoảng 10% câu ngắn) im 0,4–1 giây rồi phát thêm một tiếng cụt. Gặp khoảng lặng từ 0,4 giây mà trong câu không còn dấu câu nào để ngừng thì coi như hết câu (`_BabbleGate`).
