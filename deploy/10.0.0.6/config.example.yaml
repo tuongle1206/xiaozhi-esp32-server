@@ -21,6 +21,7 @@ ASR:
     # câu Whisper hay bịa ra khi gặp tiếng ồn ("subscribe cho kênh…") đã bị lọc sẵn trong openai.py;
     # thêm regex nếu gặp câu bịa khác:
     # drop_patterns: ["regex khác"]
+    # drop_reply: "Mình chưa nghe rõ, bạn nói lại giùm nha"   # câu Lily nói khi bỏ câu bịa; "" để im lặng
 
 LLM:
   DeepSeekLLM:

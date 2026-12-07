@@ -6,6 +6,8 @@ from typing import Optional, Tuple, List
 from core.providers.asr.dto.dto import InterfaceType
 from core.providers.asr.base import ASRProviderBase
 
+import uuid
+
 import requests
 
 TAG = __name__
@@ -18,6 +20,8 @@ DEFAULT_DROP_PATTERNS = [
     r"không bỏ lỡ những video",
     r"amara\.org",
 ]
+
+DEFAULT_DROP_REPLY = "Mình chưa nghe rõ, bạn nói lại giùm nha"
 
 class ASRProvider(ASRProviderBase):
     def __init__(self, config: dict, delete_audio_file: bool):
@@ -36,12 +40,44 @@ class ASRProvider(ASRProviderBase):
             "|".join(f"(?:{p})" for p in DEFAULT_DROP_PATTERNS + list(extra)),
             re.IGNORECASE,
         )
+        # 丢弃幻觉文本后对用户说的话，避免设备静默；设为空字符串则保持静默
+        self.drop_reply = config.get("drop_reply", DEFAULT_DROP_REPLY)
+        # 远程 ASR 每个连接一个实例，用实例属性标记本轮是否被丢弃
+        self._dropped = False
         self.delete_audio_file = delete_audio_file
 
         os.makedirs(self.output_dir, exist_ok=True)
 
     def requires_file(self) -> bool:
         return True
+
+    async def handle_voice_stop(self, conn, asr_audio_task: List[bytes]):
+        self._dropped = False
+        await super().handle_voice_stop(conn, asr_audio_task)
+        if self._dropped and self.drop_reply and not conn.client_is_speaking:
+            self._dropped = False
+            self._say(conn, self.drop_reply)
+
+    @staticmethod
+    def _say(conn, text: str):
+        """不经过 LLM，直接让设备说一句话（完整的 FIRST/LAST 一轮）"""
+        from core.providers.tts.dto.dto import ContentType, TTSMessageDTO, SentenceType
+
+        if not conn.tts:
+            return
+        conn.client_abort = False
+        conn.sentence_id = uuid.uuid4().hex
+        conn.tts.tts_text_queue.put(TTSMessageDTO(
+            sentence_id=conn.sentence_id,
+            sentence_type=SentenceType.FIRST,
+            content_type=ContentType.ACTION,
+        ))
+        conn.tts.tts_one_sentence(conn, ContentType.TEXT, content_detail=text)
+        conn.tts.tts_text_queue.put(TTSMessageDTO(
+            sentence_id=conn.sentence_id,
+            sentence_type=SentenceType.LAST,
+            content_type=ContentType.ACTION,
+        ))
 
     async def speech_to_text(self, opus_data: List[bytes], session_id: str, artifacts=None) -> Tuple[Optional[str], Optional[str]]:
         file_path = None
@@ -85,6 +121,7 @@ class ASRProvider(ASRProviderBase):
                 text = response.json().get("text", "")
                 if text and self.drop_re.search(text):
                     logger.bind(tag=TAG).info(f"丢弃疑似幻觉文本: {text}")
+                    self._dropped = True
                     return "", file_path
                 return text, file_path
             else:
