@@ -10,6 +10,7 @@ plugins:
     download_timeout: 25          # phải nhỏ hơn tool_call_timeout (mặc định 30)
     search_results: 5             # số kết quả YouTube xét để chọn bài
     player_js_variant: tv         # biến thể player JS cho yt-dlp; "" = mặc định của yt-dlp
+    player_js_version: 20802@3071538c  # ép dùng player cũ (STS@HASH); "" = player hiện tại
 """
 
 import os
@@ -65,6 +66,10 @@ _DEFAULTS = {
     # (a.addOnDisposeCallback is not a function), làm video thiếu nhi (chỉ phát qua
     # web client) báo "This video is not available". Player "tv" giải được.
     "player_js_variant": "tv",
+    # Từ player fa0822aa (12/2026), bản "tv" giải ra tham số n sai nên mọi lượt tải
+    # bị 403; bản "main" thì bộ giải vẫn lỗi. Ép player 3071538c cũ hơn vẫn tải được.
+    # STS lấy từ "signatureTimestamp" trong file tv-player-ias.js của player đó.
+    "player_js_version": "20802@3071538c",
 }
 # bộ lọc tìm kiếm YouTube "4–20 phút", dùng khi kết quả thường toàn là tuyển tập dài
 _SP_4_20_MIN = "EgIYAw=="
@@ -151,10 +156,13 @@ def _search_and_download(query: str, cfg: dict, logger) -> tuple[str, str]:
             "noplaylist": True,
             "noprogress": True,
         }
-        if cfg.get("player_js_variant"):
-            base_opts["extractor_args"] = {
-                "youtube": {"player_js_variant": [str(cfg["player_js_variant"])]}
-            }
+        youtube_args = {
+            arg: [str(cfg[arg])]
+            for arg in ("player_js_variant", "player_js_version")
+            if cfg.get(arg)
+        }
+        if youtube_args:
+            base_opts["extractor_args"] = {"youtube": youtube_args}
         flat_opts = {**base_opts, "extract_flat": "in_playlist"}
         with yt_dlp.YoutubeDL(flat_opts) as ydl:
             result = ydl.extract_info(f"ytsearch{search_results}:{query}", download=False)
