@@ -34,7 +34,6 @@ PROVIDER_ENDPOINT_HOSTS = [
     ("VLLM", "QwenVLVLLM", "dashscope.aliyuncs.com"),
     ("VLLM", "XunfeiSparkLLM", "xf-yun.com"),
     ("ASR", "OpenaiASR", "api.openai.com"),
-    ("ASR", "GroqASR", "api.groq.com"),
     ("ASR", "Qwen3ASRFlash", "dashscope.aliyuncs.com"),
     ("TTS", "OpenAITTS", "api.openai.com"),
     ("TTS", "DoubaoTTS", "bytedance.com"),

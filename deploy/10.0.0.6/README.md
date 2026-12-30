@@ -1,6 +1,6 @@
 # Triển khai xiaozhi-server trên 10.0.0.6
 
-Server tiếng Việt chạy bằng Docker: ASR Groq `whisper-large-v3` (`language: vi`, `prompt` gợi ý "Lily ơi, Ten"), LLM DeepSeek, TTS VieNeu-TTS chạy local trên CPU (giọng "Mỹ Duyên", stream, âm thanh đầu tiên ~0,5s), trợ lý tên Lily, wake word chạy trên ESP32-S3.
+Server tiếng Việt chạy bằng Docker: ASR TinyASR chạy local trên CPU (model `vi.tzf` INT4 ~40 MB, câu 2 giây nhận dạng ~0,1s, không cần API key), LLM DeepSeek, TTS VieNeu-TTS chạy local trên CPU (giọng "Mỹ Duyên", stream, âm thanh đầu tiên ~0,5s), trợ lý tên Lily, wake word chạy trên ESP32-S3.
 
 ## Địa chỉ
 
@@ -15,10 +15,10 @@ xiaozhi-server/
 ├─ data/.config.yaml               # = config.example.yaml + API key (quyền 600)
 ├─ data/lily-base-prompt.txt       # = deploy/10.0.0.6/lily-base-prompt.txt (template hệ thống)
 ├─ models/SenseVoiceSmall/model.pt # tải từ modelscope, Docker cần file này để mount
-├─ image/Dockerfile                # = deploy/10.0.0.6/image/Dockerfile: image gốc + yt-dlp + deno
+├─ image/Dockerfile                # = deploy/10.0.0.6/image/Dockerfile: image gốc + yt-dlp + deno + TinyASR (libtinyasr.so, model vi)
 ├─ data/music_cache/               # nhạc online đã tải (tự dọn khi vượt max_cache_mb)
 └─ patches/...                     # code chưa có trong image, mount đè vào container (lấy từ main/xiaozhi-server/):
-                                   #   core/providers/tts/vieneu_stream.py, core/providers/asr/openai.py,
+                                   #   core/providers/tts/vieneu_stream.py, core/providers/asr/tinyasr.py,
                                    #   plugins_func/functions/play_online_music.py,
                                    #   core/handle/helloHandle.py, core/utils/opus_encoder_utils.py,
                                    #   core/providers/tts/base.py (bản của image + base-music.patch)
@@ -39,7 +39,7 @@ ssh tuongle@10.0.0.6 'git clone --depth 1 https://github.com/pnnbao97/VieNeu-TTS
   && cd ~/vieneu-tts && docker build -t vieneu-tts:cpu -f docker/Dockerfile.cpu . \
   && docker volume create vieneu_hf && docker run --rm -v vieneu_hf:/c busybox chown -R 1000:1000 /c'
 scp main/xiaozhi-server/core/providers/tts/vieneu_stream.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/tts/
-scp main/xiaozhi-server/core/providers/asr/openai.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/asr/
+scp main/xiaozhi-server/core/providers/asr/tinyasr.py tuongle@10.0.0.6:xiaozhi-server/patches/core/providers/asr/
 scp main/xiaozhi-server/plugins_func/functions/play_online_music.py tuongle@10.0.0.6:xiaozhi-server/patches/plugins_func/functions/
 ssh tuongle@10.0.0.6 'mkdir -p ~/xiaozhi-server/patches/core/handle ~/xiaozhi-server/patches/core/utils'
 scp main/xiaozhi-server/core/handle/helloHandle.py tuongle@10.0.0.6:xiaozhi-server/patches/core/handle/
@@ -58,7 +58,7 @@ scp deploy/10.0.0.6/config.example.yaml tuongle@10.0.0.6:xiaozhi-server/data/.co
 scp deploy/10.0.0.6/lily-base-prompt.txt tuongle@10.0.0.6:xiaozhi-server/data/
 ssh tuongle@10.0.0.6 'wget -O ~/xiaozhi-server/models/SenseVoiceSmall/model.pt \
   https://modelscope.cn/models/iic/SenseVoiceSmall/resolve/master/model.pt'
-# điền ĐIỀN_GROQ_API_KEY và ĐIỀN_DEEPSEEK_API_KEY trong data/.config.yaml, rồi:
+# điền ĐIỀN_DEEPSEEK_API_KEY trong data/.config.yaml, rồi:
 ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && docker compose up -d --build'
 ```
 
@@ -68,9 +68,11 @@ ssh tuongle@10.0.0.6 'cd ~/xiaozhi-server && chmod 600 data/.config.yaml && dock
 - `enable_wakeup_words_response_cache: false` tắt câu chào cố định bằng tiếng Trung trong code, để LLM tự chào bằng tiếng Việt.
 - `wakeup_words: []`: không có wake word nào được xử lý riêng, chữ firmware gửi lên khi nghe "Lily" đi thẳng vào LLM như câu bình thường. Không xóa hẳn khóa này, vì khi đó server dùng danh sách mặc định tiếng Trung.
 - `prompt_template: data/lily-base-prompt.txt`: template hệ thống riêng, ngắn và bằng tiếng Việt, thay cho `agent-base-prompt.txt` mặc định (giọng văn vẻ, ví dụ tiếng Trung, nhắc `play_music`). Template được cache trong bộ nhớ nên sửa xong phải restart container.
-- Không đưa từ lệnh (như "cửa") vào `prompt` của ASR: khi tiếng không rõ, Whisper hay chèn chữ trong prompt vào kết quả. Với "Lily, cửa", tỉ lệ câu có chữ "cửa" tăng từ khoảng 3% lên khoảng 10%, và cửa bị mở nhầm hai lần trong ngày 04/12/2026.
-- Tên bé "Ten": có trong `prompt` của ASR để Whisper không ghi thành "Tên". Khi đọc, sea-g2p (bộ chuyển chữ sang âm của VieNeu) đổi "ten" thành "tên", và không có cách viết nào ra đúng "Ten" thanh ngang: "Tenn" bị đọc theo tiếng Anh, chữ t bật hơi nghe thành "Then". Vì vậy `vieneu-phoneme-dict.patch` cho API VieNeu nhận `phoneme_dict`, và `vieneu_stream.py` gửi mục `phoneme_dict` trong cấu hình TTS (`Ten: "t̪ˈɛn"`). Thêm từ đọc sai khác bằng phiên âm theo kiểu sea-g2p; xem phiên âm của một từ đúng vần: `docker exec vieneu-tts python -c 'from vieneu_utils.phonemize_text import phonemize_text as p; print(p("bé len"))'`.
-- `openai.py` (ASR) bỏ cả câu khi khớp những câu Whisper hay bịa ra từ tiếng ồn ("Hãy subscribe cho kênh … để không bỏ lỡ những video"). Thêm mẫu bằng `drop_patterns` trong cấu hình ASR. Khi bỏ câu, Lily nói "Mình chưa nghe rõ, bạn nói lại giùm nha" để người dùng không phải chờ trong im lặng (đổi bằng `drop_reply`, để `""` thì im lặng như cũ).
+- ASR TinyASR ([dkaraush/tinyasr](https://github.com/dkaraush/tinyasr), Apache-2.0, model của Telegram trên Hugging Face `TelegramMessenger/TinyASR`): thư viện chỉ có C API nên `image/Dockerfile` build `libtinyasr.a` (commit cố định `TINYASR_COMMIT`) rồi link thành `/opt/tinyasr/libtinyasr.so`; `tinyasr.py` gọi bằng ctypes. Model nạp một lần, mọi thiết bị dùng chung (~120 MB RAM). Thư viện tự chọn AVX2/AVX-512 lúc chạy. Đổi bản: build lại image với `--build-arg TINYASR_COMMIT=<hash>`.
+- `context: "Lily Ten"` thiên về các tên riêng, nhưng thư viện bỏ qua những từ phổ biến chỉ có một token, nên tác dụng ít. "Lily" hay ra "li ly", "Ly ly", "Lý lý": mục `replace` (regex) sửa lại thành "Lily". Thêm mẫu vào `replace` khi gặp từ hay sai khác.
+- "Ten" vẫn hay ra "Tên", "Em", "Đang" (thử 12 câu giọng VieNeu đọc đúng "Ten": TinyASR đúng 4/12, Groq Whisper có `prompt` "Lily ơi, Ten" đúng 10/12). Không thay "Tên" bằng "Ten" vì "tên" là từ thường gặp ("tên gì").
+- Thử 20 câu lệnh giọng VieNeu (Mỹ Duyên, Thái Sơn): TinyASR và Groq `whisper-large-v3` đúng câu lệnh ngang nhau; tiếng ồn hồng/trắng, tiếng beep và im lặng đều ra chuỗi rỗng (TinyASR có VAD Silero riêng), chưa thấy bịa câu kiểu "subscribe cho kênh" như Whisper nên `drop_patterns` để trống. Câu ra rỗng thì Lily im lặng, như mọi ASR khác của server.
+- Tên bé "Ten": khi đọc, sea-g2p (bộ chuyển chữ sang âm của VieNeu) đổi "ten" thành "tên", và không có cách viết nào ra đúng "Ten" thanh ngang: "Tenn" bị đọc theo tiếng Anh, chữ t bật hơi nghe thành "Then". Vì vậy `vieneu-phoneme-dict.patch` cho API VieNeu nhận `phoneme_dict`, và `vieneu_stream.py` gửi mục `phoneme_dict` trong cấu hình TTS (`Ten: "t̪ˈɛn"`). Thêm từ đọc sai khác bằng phiên âm theo kiểu sea-g2p; xem phiên âm của một từ đúng vần: `docker exec vieneu-tts python -c 'from vieneu_utils.phonemize_text import phonemize_text as p; print(p("bé len"))'`.
 - `vieneu_stream.py` bỏ các ký tự trang trí (`~`, `*`, `#`, ...) trước khi gửi sang VieNeu, vì VieNeu đọc sai chúng.
 - `vieneu_stream.py` cắt tiếng thừa cuối câu: VieNeu thỉnh thoảng (khoảng 10% câu ngắn) im 0,4–1 giây rồi phát thêm một tiếng cụt. Gặp khoảng lặng từ 0,4 giây mà trong câu không còn dấu câu nào để ngừng thì coi như hết câu (`_BabbleGate`).
 

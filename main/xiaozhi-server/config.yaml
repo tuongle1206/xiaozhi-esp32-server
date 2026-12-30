@@ -520,19 +520,24 @@ ASR:
     base_url: https://api.openai.com/v1/audio/transcriptions
     model_name: gpt-4o-mini-transcribe
     output_dir: tmp/
-  GroqASR:
-    # Groq语音识别服务，需要先在Groq Console创建API密钥
-    # 申请步骤：
-    # 1.登录groq Console。https://console.groq.com/home
-    # 2.创建api-key  https://console.groq.com/keys
-    # 3.模型可以选择whisper-large-v3-turbo或whisper-large-v3（distil-whisper-large-v3-en仅支持英语转录）
-    type: openai
-    api_key: 你的Groq API密钥
-    base_url: https://api.groq.com/openai/v1/audio/transcriptions
-    model_name: whisper-large-v3-turbo
+  TinyASR:
+    # TinyASR 本地语音识别（Telegram 开源，Apache-2.0）：https://github.com/dkaraush/tinyasr
+    # INT4 Zipformer 模型，CPU 离线运行，无需 API 密钥；每个模型约 35 MiB，覆盖 75 种语言
+    # 需要 libtinyasr.so（cargo build --release --features c-api 后把 libtinyasr.a 链接成 .so）
+    # 模型列表：https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models
+    # 模型文件不存在时自动从 Hugging Face 下载并解压到 model_dir
+    type: tinyasr
+    language: vi                       # 每次识别只用一种语言，必须是模型支持的语言代码
+    model_name: vi.tzf                 # 不含 .gz；多语言模型如 en-es-it-pt.tzf
+    model_dir: models/tinyasr
+    lib_path: /opt/tinyasr/libtinyasr.so
+    beam: 4                            # 1 为贪心解码，最快
+    threads: 4
     output_dir: tmp/
-    # language: vi  # 可选，ISO-639-1语种代码；不填则自动检测语种，小语种（如越南语）建议指定以减少误识别
-    # prompt: ""    # 可选，识别提示词，可提供专有名词等上下文
+    # context: "Lily"                  # 可选，上下文偏置：专有名词（常见的单个词元会被自动过滤）
+    # replace:                         # 可选，识别后的文本替换 {正则: 替换}，不区分大小写
+    #   '\b(?:li|ly)[ -]?(?:li|ly)\b': Lily
+    # drop_patterns: []                # 可选，命中则丢弃整句并说 drop_reply
   VoskASR:
     # 官方网站：https://alphacephei.com/vosk/
     # 配置说明：

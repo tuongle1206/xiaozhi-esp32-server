@@ -5,23 +5,26 @@ server:
   timezone_offset: +7
 
 selected_module:
-  ASR: GroqASR
+  ASR: TinyASR
   LLM: DeepSeekLLM
   TTS: VieNeuTTS
 
 ASR:
-  GroqASR:
-    type: openai
-    api_key: ĐIỀN_GROQ_API_KEY       # https://console.groq.com/keys
-    base_url: https://api.groq.com/openai/v1/audio/transcriptions
-    model_name: whisper-large-v3
+  # Chạy local trên CPU (không cần API key); libtinyasr.so và model vi.tzf có sẵn trong image (image/Dockerfile)
+  TinyASR:
+    type: tinyasr
+    language: vi
+    model_name: vi.tzf
+    model_dir: models/tinyasr
+    lib_path: /opt/tinyasr/libtinyasr.so
+    beam: 4                          # 1 = greedy, nhanh nhất
+    threads: 4
     output_dir: tmp/
-    language: vi                     # không tự đoán ngôn ngữ nữa
-    prompt: "Lily ơi, Ten"           # Ten: tên bé, không có thì Whisper ghi thành "Tên". Không thêm "cửa": Whisper chèn chữ trong prompt vào tiếng không rõ, từng làm mở cửa nhầm
-    # câu Whisper hay bịa ra khi gặp tiếng ồn ("subscribe cho kênh…") đã bị lọc sẵn trong openai.py;
-    # thêm regex nếu gặp câu bịa khác:
-    # drop_patterns: ["regex khác"]
-    # drop_reply: "Mình chưa nghe rõ, bạn nói lại giùm nha"   # câu Lily nói khi bỏ câu bịa; "" để im lặng
+    context: "Lily Ten"              # thiên về các tên riêng; từ phổ biến một token sẽ bị thư viện bỏ qua
+    replace:                         # sửa chữ sau khi nhận dạng (regex, không phân biệt hoa thường)
+      '\b(?:li|ly|lý|lì|lị)[ -]?(?:li|ly|lý|lì)\b': Lily   # "li ly", "Ly ly", "Lý lý" -> Lily
+    # drop_patterns: ["regex"]       # bỏ cả câu khi khớp, Lily nói drop_reply
+    # drop_reply: "Mình chưa nghe rõ, bạn nói lại giùm nha"
 
 LLM:
   DeepSeekLLM:

@@ -17,9 +17,9 @@ services:
     volumes:
       - ./data:/opt/xiaozhi-esp32-server/data
       - ./models/SenseVoiceSmall/model.pt:/opt/xiaozhi-esp32-server/models/SenseVoiceSmall/model.pt
-      # Code chưa có trong image: TTS VieNeu stream + tham số language/prompt cho Groq ASR
+      # Code chưa có trong image: TTS VieNeu stream + ASR TinyASR (libtinyasr.so và model nằm trong image/Dockerfile)
       - ./patches/core/providers/tts/vieneu_stream.py:/opt/xiaozhi-esp32-server/core/providers/tts/vieneu_stream.py:ro
-      - ./patches/core/providers/asr/openai.py:/opt/xiaozhi-esp32-server/core/providers/asr/openai.py:ro
+      - ./patches/core/providers/asr/tinyasr.py:/opt/xiaozhi-esp32-server/core/providers/asr/tinyasr.py:ro
       # Chất lượng nhạc: báo đúng 24 kHz cho ESP, nén nhạc 64 kbps
       - ./patches/core/handle/helloHandle.py:/opt/xiaozhi-esp32-server/core/handle/helloHandle.py:ro
       - ./patches/core/utils/opus_encoder_utils.py:/opt/xiaozhi-esp32-server/core/utils/opus_encoder_utils.py:ro
