@@ -8,13 +8,14 @@ plugins:
     max_duration: 900             # bỏ qua video dài hơn (giây)
     max_cache_mb: 1000            # vượt quá thì xóa bài nghe lâu nhất
     download_timeout: 25          # phải nhỏ hơn tool_call_timeout (mặc định 30)
-    search_results: 5             # số kết quả YouTube xét để chọn bài
+    search_results: 10            # số kết quả YouTube xét; chọn bài nhiều view nhất
     player_js_variant: tv         # biến thể player JS cho yt-dlp; "" = mặc định của yt-dlp
     player_js_version: 20802@3071538c  # ép dùng player cũ (STS@HASH); "" = player hiện tại
 """
 
 import os
 import re
+import math
 import time
 import asyncio
 import threading
@@ -38,7 +39,8 @@ play_online_music_function_desc = {
         "description": (
             "Phát một bài hát/bản nhạc tìm trên mạng (YouTube). Gọi khi người dùng muốn "
             "nghe nhạc, mở bài hát, bật nhạc. Nếu người dùng không nói bài cụ thể, "
-            "hãy tự chọn một bài phổ biến hợp ngữ cảnh."
+            "hãy tự chọn một bài hit nổi tiếng hợp ngữ cảnh và ghi rõ tên bài kèm ca sĩ, "
+            "không dùng từ khóa chung chung."
         ),
         "parameters": {
             "type": "object",
@@ -61,7 +63,7 @@ _DEFAULTS = {
     "max_duration": 900,
     "max_cache_mb": 1000,
     "download_timeout": 25,
-    "search_results": 5,
+    "search_results": 10,
     # Bộ giải JS của yt-dlp 2026.10.21 lỗi với player "main" hiện tại của YouTube
     # (a.addOnDisposeCallback is not a function), làm video thiếu nhi (chỉ phát qua
     # web client) báo "This video is not available". Player "tv" giải được.
@@ -73,6 +75,8 @@ _DEFAULTS = {
 }
 # bộ lọc tìm kiếm YouTube "4–20 phút", dùng khi kết quả thường toàn là tuyển tập dài
 _SP_4_20_MIN = "EgIYAw=="
+# bài tốt nhất dưới ~1 triệu view thì tìm thêm với bộ lọc 4–20 phút
+_FALLBACK_BELOW_SCORE = 6.0
 
 # từ khóa đã chuẩn hóa -> đường dẫn file, để lần sau không phải tìm lại
 _QUERY_INDEX: dict[str, str] = {}
@@ -121,8 +125,19 @@ def _prune_cache(cache_dir: str, max_mb: float, keep: str):
                 del _QUERY_INDEX[q]
 
 
-def _pick_entry(entries, max_duration: int):
-    for e in entries or []:
+# bản phụ (karaoke, remix, live...) thường xếp cao trên YouTube nhưng không phải bản thịnh hành
+_SIDE_VERSION_WORDS = (
+    "karaoke", "beat", "remix", "cover", "live", "lyric", "lyrics", "sped up",
+    "slowed", "8d", "instrumental", "reaction", "hát lại", "tone nữ", "tone nam",
+    "shorts", "#short",
+)
+
+
+def _pick_entry(entries, max_duration: int, query: str = ""):
+    """Chọn bài nhiều lượt xem nhất trong các kết quả, tránh bản phụ nếu người dùng không hỏi."""
+    q = _normalize(query)
+    best, best_score = None, None
+    for rank, e in enumerate(entries or []):
         if not e or not e.get("id"):
             continue
         if e.get("live_status") in ("is_live", "is_upcoming"):
@@ -130,8 +145,20 @@ def _pick_entry(entries, max_duration: int):
         duration = e.get("duration")
         if duration and duration > max_duration:
             continue
-        return e
-    return None
+        if duration and duration < 60:
+            continue  # shorts, đoạn cắt
+        title = _normalize(e.get("title") or "")
+        views = e.get("view_count") or 0
+        score = math.log10(views + 1) - rank * 0.05  # cùng cỡ view thì ưu tiên thứ hạng tìm kiếm
+        for w in _SIDE_VERSION_WORDS:
+            w = _normalize(w)
+            in_title = re.search(rf"(^|\s){re.escape(w)}(\s|$)", title) is not None
+            in_query = re.search(rf"(^|\s){re.escape(w)}(\s|$)", q) is not None
+            if in_title != in_query:  # bản phụ khi không hỏi, hoặc thiếu kiểu người dùng hỏi
+                score -= 3
+        if best_score is None or score > best_score:
+            best, best_score = e, score
+    return best, best_score
 
 
 def _search_and_download(query: str, cfg: dict, logger) -> tuple[str, str]:
@@ -166,16 +193,18 @@ def _search_and_download(query: str, cfg: dict, logger) -> tuple[str, str]:
         flat_opts = {**base_opts, "extract_flat": "in_playlist"}
         with yt_dlp.YoutubeDL(flat_opts) as ydl:
             result = ydl.extract_info(f"ytsearch{search_results}:{query}", download=False)
-        entry = _pick_entry(result.get("entries"), max_duration)
-        if entry is None:
-            # Từ khóa chung chung ("nhạc nhẹ nhàng") thường chỉ ra tuyển tập 1-2 giờ:
-            # tìm lại với bộ lọc thời lượng 4–20 phút của YouTube
+        entry, score = _pick_entry(result.get("entries"), max_duration, query)
+        if entry is None or score < _FALLBACK_BELOW_SCORE:
+            # Từ khóa chung chung ("nhạc thiếu nhi") thường chỉ ra tuyển tập 1-2 giờ:
+            # tìm thêm với bộ lọc thời lượng 4–20 phút của YouTube, lấy bài tốt hơn
             url = "https://www.youtube.com/results?" + urllib.parse.urlencode(
                 {"search_query": query, "sp": _SP_4_20_MIN}
             )
             with yt_dlp.YoutubeDL({**flat_opts, "playlistend": search_results}) as ydl:
                 result = ydl.extract_info(url, download=False)
-            entry = _pick_entry(result.get("entries"), max_duration)
+            entry2, score2 = _pick_entry(result.get("entries"), max_duration, query)
+            if entry2 is not None and (entry is None or score2 > score):
+                entry = entry2
         if entry is None:
             raise LookupError(f"không có kết quả phù hợp cho '{query}'")
 
